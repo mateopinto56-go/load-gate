@@ -138,7 +138,11 @@ def _alive(pid):
 
 
 def apply(items, wait=None, log=None):
-    wait = float(os.environ.get("ORPHAN_KILL_WAIT", 10)) if wait is None else wait
+    if wait is None:
+        try:
+            wait = float(os.environ.get("ORPHAN_KILL_WAIT", 10))
+        except ValueError:
+            wait = 10.0
     log = log or log_path()
     os.makedirs(os.path.dirname(log), exist_ok=True)
     fresh = not os.path.exists(log)
