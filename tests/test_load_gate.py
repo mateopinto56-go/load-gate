@@ -110,6 +110,23 @@ class Cli(unittest.TestCase):
         r = run("run", "--class", "demo", "--no-gate", "--", sys.executable, str(BIN / "load-gate"), "run", "--class", "demo", "--", "echo", "inner")
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("inner", r.stdout)
 
+    def test_interrupt_while_queued_exits_cleanly(self):
+        import signal
+        d = tempfile.mkdtemp()
+        env = {**os.environ, "LOAD_GATE_DIR": d, "LOAD_GATE_SLOTS_INTQ": "1", "LOAD_GATE_MIN_FREE": "0", "LOAD_GATE_LOAD_FACTOR": "1000"}
+        cmd = [sys.executable, str(BIN / "load-gate"), "run", "--class", "intq", "--"]
+        holder = subprocess.Popen(cmd + ["sleep", "20"], env=env)
+        try:
+            time.sleep(1.5)
+            waiter = subprocess.Popen(cmd + ["true"], env=env, stderr=subprocess.PIPE, text=True)
+            time.sleep(1.5)
+            waiter.send_signal(signal.SIGINT)
+            err = waiter.communicate(timeout=10)[1]
+        finally:
+            holder.kill(); holder.wait()
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(waiter.returncode, 130)
+
     def test_status_runs(self):
         r = run("status")
         self.assertEqual(r.returncode, 0); self.assertIn("browser:", r.stdout)

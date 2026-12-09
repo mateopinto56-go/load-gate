@@ -212,7 +212,11 @@ def cmd_run(a):
     if os.environ.get("LOAD_GATE_ACTIVE"):  # nested: a slot is already held
         os.execvp(cmd[0], cmd)
     timeout = a.timeout if a.timeout is not None else env_f("LOAD_GATE_TIMEOUT", 3600)
-    fd, waited = acquire(a.cls, project(), " ".join(cmd)[:200], timeout, not a.no_gate)
+    try:
+        fd, waited = acquire(a.cls, project(), " ".join(cmd)[:200], timeout, not a.no_gate)
+    except KeyboardInterrupt:  # Ctrl-C while queued: leave quietly, the ticket is removed by acquire()
+        print("[load-gate] interrupted while waiting for %s" % a.cls, file=sys.stderr)
+        return 130
     if fd is None:
         print("[load-gate] timeout after %.0fs waiting for %s" % (waited, a.cls), file=sys.stderr)
         return EX_TIMEOUT
