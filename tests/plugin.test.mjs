@@ -29,6 +29,13 @@ test("off switch and excluded directories", () => {
   assert.ok(wrap("pytest", ["/srv/open/app"], { LOAD_GATE_EXCLUDE_DIRS: "/srv/private" }));
 });
 
+test("excluded directory prefixes respect path boundaries", () => {
+  const env = { LOAD_GATE_EXCLUDE_DIRS: "/work/app" };
+  assert.equal(wrap("pytest", ["/work/app"], env), null);
+  assert.equal(wrap("pytest", ["/work/app/sub"], env), null);
+  assert.ok(wrap("pytest", ["/work/app2"], env));
+});
+
 test("custom binary path", () => {
   assert.ok(wrap("pytest", [], { LOAD_GATE_BIN: "/opt/lg/load-gate" }).startsWith("'/opt/lg/load-gate' run"));
 });
