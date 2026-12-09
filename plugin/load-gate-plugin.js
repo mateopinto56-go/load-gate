@@ -13,7 +13,7 @@ const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
 
 export function wrap(cmd, dirs = [], env = process.env) {
   if (env.LOAD_GATE_OFF === "1" || typeof cmd !== "string" || !cmd.trim()) return null;
-  if (/\bload-gate\b/.test(cmd)) return null;
+  if (/(^|[\s;&|('"\/])load-gate['"]?\s+(run|status|shim)\b/.test(cmd)) return null;
   const excluded = (env.LOAD_GATE_EXCLUDE_DIRS || "").split(":").filter(Boolean);
   if (dirs.some((d) => typeof d === "string" && excluded.some((e) => d.startsWith(e)))) return null;
   const hit = CLASSES.find(([, re]) => re.test(cmd));
