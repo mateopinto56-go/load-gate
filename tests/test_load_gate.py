@@ -224,6 +224,17 @@ class Orphans(unittest.TestCase):
         orph.apply([gone], wait=0, log=log)
         self.assertIn("skipped", Path(log).read_text())
 
+    def test_apply_invalid_orphan_kill_wait_env_falls_back(self):
+        # an invalid ORPHAN_KILL_WAIT must not crash apply() with a ValueError traceback
+        os.environ["ORPHAN_KILL_WAIT"] = "abc"
+        try:
+            log = os.path.join(tempfile.mkdtemp(), "k.tsv")
+            gone = ({**self.P, "pid": 2 ** 22 + 12345}, "x")
+            orph.apply([gone], log=log)  # wait=None: reads ORPHAN_KILL_WAIT from the env
+            self.assertIn("skipped", Path(log).read_text())
+        finally:
+            os.environ.pop("ORPHAN_KILL_WAIT")
+
 
 class ExampleConfig(unittest.TestCase):
     def test_example_values_match_code_defaults(self):
