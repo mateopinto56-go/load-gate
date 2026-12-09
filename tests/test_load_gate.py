@@ -1,4 +1,4 @@
-import importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile, time, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, os, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
@@ -38,6 +38,18 @@ class Gate(unittest.TestCase):
             self.assertIsNone(lg.gate(min_free=20, load_factor=3, load=0, ncpu=4))
         finally:
             lg.mem_free_pct = orig
+
+    def test_status_says_unknown_when_memory_unreadable(self):
+        orig = lg.mem_free_pct
+        lg.mem_free_pct = lambda: None
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                lg.cmd_status(None)
+        finally:
+            lg.mem_free_pct = orig
+        self.assertIn("free memory unknown", out.getvalue())
+        self.assertNotIn("None", out.getvalue())
 
 
 class Fairness(unittest.TestCase):
