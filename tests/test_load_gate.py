@@ -127,9 +127,10 @@ class Cli(unittest.TestCase):
         self.assertEqual(run("shim", shims).returncode, 0)
         tool = os.path.join(real, "vitest")
         Path(tool).write_text("#!/bin/sh\necho REAL\n"); os.chmod(tool, 0o755)
-        for entry in (shims + "/", os.path.join(shims, "..", "shims")):
+        for entry, tail in ((shims + "/", real + ":/usr/bin:/bin"), (os.path.join(shims, "..", "shims"), real + ":/usr/bin:/bin"),
+                            (shims, "/usr/bin:/bin:" + real)):
             env = {k: v for k, v in os.environ.items() if k != "LOAD_GATE_ACTIVE"}
-            env.update(PATH=entry + ":" + real + ":/usr/bin:/bin", LOAD_GATE_DIR=os.path.join(d, "st"),
+            env.update(PATH=entry + ":" + tail, LOAD_GATE_DIR=os.path.join(d, "st"),
                        LOAD_GATE_MIN_FREE="0", LOAD_GATE_LOAD_FACTOR="1000")
             try:
                 r = subprocess.run([os.path.join(shims, "vitest")], env=env, capture_output=True, text=True, timeout=10)

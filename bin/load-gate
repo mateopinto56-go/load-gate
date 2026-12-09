@@ -252,7 +252,7 @@ def cmd_status(a):
 SHIM_TXT = """#!/bin/sh
 # load-gate shim for %(n)s (class %(c)s)
 SELF_DIR=$(cd "$(dirname "$0")" && pwd -P)
-CLEAN_PATH=$(printf %%s "$PATH" | tr ':' '\\n' | while IFS= read -r d; do [ "$(cd "$d" 2>/dev/null && pwd -P)" = "$SELF_DIR" ] || printf '%%s\\n' "$d"; done | paste -sd: -)
+CLEAN_PATH=$(printf '%%s\\n' "$PATH" | tr ':' '\\n' | while IFS= read -r d; do [ "$(cd "$d" 2>/dev/null && pwd -P)" = "$SELF_DIR" ] || printf '%%s\\n' "$d"; done | paste -sd: -)
 REAL=$(PATH="$CLEAN_PATH" command -v %(n)s) || { echo "shim: real %(n)s not found" >&2; exit 127; }
 [ -n "$LOAD_GATE_OFF" ] && exec "$REAL" "$@"
 exec "%(gate)s" run --class %(c)s -- "$REAL" "$@"
