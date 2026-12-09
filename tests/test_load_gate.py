@@ -137,6 +137,24 @@ class Cli(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertTrue(os.access(os.path.join(d, "vitest"), os.X_OK))
 
+    def test_shim_is_skipped_when_path_entry_is_not_canonical(self):
+        d = tempfile.mkdtemp()
+        shims, real = os.path.join(d, "shims"), os.path.join(d, "real")
+        os.makedirs(real)
+        self.assertEqual(run("shim", shims).returncode, 0)
+        tool = os.path.join(real, "vitest")
+        Path(tool).write_text("#!/bin/sh\necho REAL\n"); os.chmod(tool, 0o755)
+        for entry, tail in ((shims + "/", real + ":/usr/bin:/bin"), (os.path.join(shims, "..", "shims"), real + ":/usr/bin:/bin"),
+                            (shims, "/usr/bin:/bin:" + real)):
+            env = {k: v for k, v in os.environ.items() if k != "LOAD_GATE_ACTIVE"}
+            env.update(PATH=entry + ":" + tail, LOAD_GATE_DIR=os.path.join(d, "st"),
+                       LOAD_GATE_MIN_FREE="0", LOAD_GATE_LOAD_FACTOR="1000")
+            try:
+                r = subprocess.run([os.path.join(shims, "vitest")], env=env, capture_output=True, text=True, timeout=10)
+            except subprocess.TimeoutExpired:
+                self.fail("shim re-invoked itself for PATH entry %r" % entry)
+            self.assertEqual(r.stdout.strip(), "REAL", entry)
+
 
 class Orphans(unittest.TestCase):
     P = {"uid": os.getuid(), "pid": 10, "ppid": 1, "tty": "??", "age": 7200, "rss_mb": 100.0, "cpu": 0.0, "comm": "node", "cmd": "node server.js"}
