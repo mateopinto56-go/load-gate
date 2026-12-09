@@ -19,6 +19,11 @@ test("already wrapped commands are not wrapped twice", () => {
   assert.equal(wrap("load-gate run --class tests -- pytest"), null);
 });
 
+test("a path that merely contains load-gate is still wrapped", () => {
+  assert.match(wrap("cd ~/code/load-gate && npm test"), /--class tests/);
+  assert.equal(wrap("'/opt/lg/load-gate' run --class tests -- pytest"), null);
+});
+
 test("quotes are escaped", () => {
   assert.ok(wrap("pytest -k 'a b'").includes("'\\''"));
 });
