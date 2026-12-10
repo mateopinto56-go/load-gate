@@ -234,9 +234,11 @@ def cmd_run(a):
 
 def cmd_status(a):
     sd = state_dir()
-    g = gate()
-    print("gate: %s | load %.1f/%d cores | free memory %s%%" % (
-        "OPEN" if g is None else "CLOSED (" + g + ")", os.getloadavg()[0], os.cpu_count() or 1, mem_free_pct()))
+    free = mem_free_pct()
+    g = gate(free=free)
+    print("gate: %s | load %.1f/%d cores | free memory %s" % (
+        "OPEN" if g is None else "CLOSED (" + g + ")", os.getloadavg()[0], os.cpu_count() or 1,
+        "unknown" if free is None else "%s%%" % free))
     names = list(CLASSES)
     base = os.path.join(sd, "slots")
     if os.path.isdir(base):
