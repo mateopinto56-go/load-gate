@@ -66,7 +66,7 @@ def in_systemd_service(pid):
 def name_matches(comm, names):
     """Exact name, or the name followed by a version suffix (python3, python3.11, node22). Never a plain prefix."""
     c = comm.lower()
-    return any(c == n or re.fullmatch(re.escape(n) + r"[0-9][0-9.]*", c) for n in names)
+    return any(c == n.lower() or re.fullmatch(re.escape(n.lower()) + r"[0-9][0-9.]*", c) for n in names)
 
 
 def cwd_of(pid):
