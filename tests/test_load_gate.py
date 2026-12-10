@@ -43,11 +43,17 @@ class Gate(unittest.TestCase):
         orig = lg.mem_free_pct
         lg.mem_free_pct = lambda: None
         out = io.StringIO()
+        old_dir = os.environ.get("LOAD_GATE_DIR")
+        os.environ["LOAD_GATE_DIR"] = tempfile.mkdtemp()  # keep live jobs out of the output
         try:
             with contextlib.redirect_stdout(out):
                 lg.cmd_status(None)
         finally:
             lg.mem_free_pct = orig
+            if old_dir is None:
+                del os.environ["LOAD_GATE_DIR"]
+            else:
+                os.environ["LOAD_GATE_DIR"] = old_dir
         self.assertIn("free memory unknown", out.getvalue())
         self.assertNotIn("None", out.getvalue())
 
