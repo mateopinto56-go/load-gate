@@ -177,8 +177,23 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="orphan-scan")
     ap.add_argument("--apply", action="store_true", help="SIGTERM (then SIGKILL after the wait) to the listed processes")
     ap.add_argument("--all-users", action="store_true", help="also list processes of other users (default: only your own uid)")
-    ap.add_argument("--age-min", type=int, default=int(os.environ.get("ORPHAN_AGE_MIN", 30)))
+    ap.add_argument("--age-min", type=int, default=None)
     a = ap.parse_args(argv)
+    try:
+        if a.age_min is None:
+            a.age_min = int(os.environ.get("ORPHAN_AGE_MIN", 30))
+        if a.age_min < 0:
+            raise ValueError
+    except ValueError:
+        ap.error("ORPHAN_AGE_MIN must be a whole number of minutes, 0 or more")
+    wait = None  # only --apply uses it; the dry-run listing must not depend on it
+    if a.apply:
+        try:
+            wait = float(os.environ.get("ORPHAN_KILL_WAIT", 10))
+            if not wait >= 0:
+                raise ValueError
+        except ValueError:
+            ap.error("ORPHAN_KILL_WAIT must be a number of seconds, 0 or more")
     items = classify(list_processes(), launchd_pids(), age_min=a.age_min, all_users=a.all_users)
     print("%-7s %-9s %7s %6s  %s" % ("PID", "AGE", "RAM_MB", "CPU%", "COMMAND / REASON"))
     for p, r in sorted(items, key=lambda x: -x[0]["rss_mb"]):
@@ -188,7 +203,7 @@ def main(argv=None):
         len(items), sum(p["rss_mb"] for p, _ in items), sum(p["cpu"] for p, _ in items),
         "APPLYING" if a.apply else "dry run, nothing is touched"))
     if a.apply and items:
-        print("log:", apply(items))
+        print("log:", apply(items, wait=wait))
     return 0
 
 

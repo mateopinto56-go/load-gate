@@ -1,4 +1,4 @@
-import importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile, time, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, os, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
@@ -157,6 +157,28 @@ class Cli(unittest.TestCase):
 
 
 class Orphans(unittest.TestCase):
+    def main_with_env(self, argv, **env):
+        old = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    orph.main(argv)
+            return cm.exception.code
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+    def test_bad_age_env_is_a_usage_error_not_a_traceback(self):
+        self.assertEqual(self.main_with_env([], ORPHAN_AGE_MIN="abc"), 2)
+        self.assertEqual(self.main_with_env([], ORPHAN_AGE_MIN="-5"), 2)
+
+    def test_bad_age_env_does_not_break_help(self):
+        self.assertEqual(self.main_with_env(["--help"], ORPHAN_AGE_MIN="abc"), 0)
+
+    def test_bad_kill_wait_env_is_a_usage_error(self):
+        self.assertEqual(self.main_with_env(["--apply"], ORPHAN_KILL_WAIT="soon"), 2)
+
     P = {"uid": os.getuid(), "pid": 10, "ppid": 1, "tty": "??", "age": 7200, "rss_mb": 100.0, "cpu": 0.0, "comm": "node", "cmd": "node server.js"}
 
     def classify(self, p, **kw):
