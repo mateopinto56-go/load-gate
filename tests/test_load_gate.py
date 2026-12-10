@@ -177,7 +177,7 @@ class Orphans(unittest.TestCase):
         self.assertEqual(self.main_with_env(["--help"], ORPHAN_AGE_MIN="abc"), 0)
 
     def test_bad_kill_wait_env_is_a_usage_error(self):
-        self.assertEqual(self.main_with_env([], ORPHAN_KILL_WAIT="soon"), 2)
+        self.assertEqual(self.main_with_env(["--apply"], ORPHAN_KILL_WAIT="soon"), 2)
 
     P = {"uid": os.getuid(), "pid": 10, "ppid": 1, "tty": "??", "age": 7200, "rss_mb": 100.0, "cpu": 0.0, "comm": "node", "cmd": "node server.js"}
 

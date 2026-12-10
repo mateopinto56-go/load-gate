@@ -186,12 +186,14 @@ def main(argv=None):
             raise ValueError
     except ValueError:
         ap.error("ORPHAN_AGE_MIN must be a whole number of minutes, 0 or more")
-    try:
-        wait = float(os.environ.get("ORPHAN_KILL_WAIT", 10))
-        if not wait >= 0:
-            raise ValueError
-    except ValueError:
-        ap.error("ORPHAN_KILL_WAIT must be a number of seconds, 0 or more")
+    wait = None  # only --apply uses it; the dry-run listing must not depend on it
+    if a.apply:
+        try:
+            wait = float(os.environ.get("ORPHAN_KILL_WAIT", 10))
+            if not wait >= 0:
+                raise ValueError
+        except ValueError:
+            ap.error("ORPHAN_KILL_WAIT must be a number of seconds, 0 or more")
     items = classify(list_processes(), launchd_pids(), age_min=a.age_min, all_users=a.all_users)
     print("%-7s %-9s %7s %6s  %s" % ("PID", "AGE", "RAM_MB", "CPU%", "COMMAND / REASON"))
     for p, r in sorted(items, key=lambda x: -x[0]["rss_mb"]):
