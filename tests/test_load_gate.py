@@ -161,6 +161,12 @@ class Orphans(unittest.TestCase):
         self.assertEqual(self.classify({**self.P, "comm": "pythonista"}, names=["python"]), [])
         self.assertEqual(self.classify({**self.P, "comm": "ffmpegx"}, names=["ffmpeg"]), [])
 
+    def test_names_match_case_insensitively(self):
+        """User-configured ORPHAN_NAMES with uppercase should still match lowercase comm."""
+        self.assertEqual(len(self.classify({**self.P, "comm": "node"}, names=["Node"])), 1)
+        self.assertEqual(len(self.classify({**self.P, "comm": "node3.11"}, names=["Node"])), 1)
+        self.assertEqual(len(self.classify({**self.P, "comm": "node"}, names=["NODE"])), 1)
+
     def test_systemd_service_cgroup_is_skipped(self):
         orig = orph.in_systemd_service
         orph.in_systemd_service = lambda pid: True
