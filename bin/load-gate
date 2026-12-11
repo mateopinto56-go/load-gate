@@ -264,16 +264,31 @@ exec "%(gate)s" run --class %(c)s -- "$REAL" "$@"
 
 
 def cmd_shim(a):
+    if os.path.exists(a.dir) and not os.path.isdir(a.dir):
+        print("shim: %s exists and is not a directory" % a.dir, file=sys.stderr)
+        return 2
     os.makedirs(a.dir, exist_ok=True)
     me = os.path.abspath(__file__)
+    skipped = False
     for n, c in SHIMS.items():
         p = os.path.join(a.dir, n)
+        if os.path.lexists(p):
+            try:
+                with open(p) as fh:
+                    fh.readline()
+                    ours = fh.readline().startswith("# load-gate shim for")
+            except (OSError, UnicodeDecodeError):
+                ours = False
+            if not ours:  # never overwrite a real tool, or a symlink to one
+                print("skip (exists, not a shim): %s" % p, file=sys.stderr)
+                skipped = True
+                continue
         with open(p, "w") as fh:
             fh.write(SHIM_TXT % {"n": n, "c": c, "gate": me})
         os.chmod(p, 0o755)
         print("shim:", p)
     print("To enable: export PATH=%s:$PATH  (LOAD_GATE_OFF=1 disables it)" % os.path.abspath(a.dir))
-    return 0
+    return 1 if skipped else 0
 
 
 CLASS_RE = re.compile(r"[\w-]+")
