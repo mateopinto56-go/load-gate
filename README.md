@@ -29,7 +29,7 @@ orphan-scan --apply         # terminate what it listed
 
 Exit codes: the command's own; `75` if the wait for a slot timed out; `127` if it could not be started. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
 
-OpenCode plugin: add `plugin/load-gate-plugin.js` to your OpenCode config. Environment: `LOAD_GATE_BIN` (path to the executable), `LOAD_GATE_OFF=1`, `LOAD_GATE_EXCLUDE_DIRS` (colon-separated prefixes never wrapped).
+OpenCode plugin: add `plugin/load-gate-plugin.js` to your OpenCode config. Environment: `LOAD_GATE_BIN` (path to the executable), `LOAD_GATE_OFF` (disable the plugin and shims when the value is `1`/`true`/`yes`/`on`, case-insensitive; `0` or an empty value keeps the gate on), `LOAD_GATE_EXCLUDE_DIRS` (colon-separated prefixes never wrapped).
 
 ## Limits
 
