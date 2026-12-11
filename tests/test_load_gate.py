@@ -155,6 +155,28 @@ class Cli(unittest.TestCase):
                 self.fail("shim re-invoked itself for PATH entry %r" % entry)
             self.assertEqual(r.stdout.strip(), "REAL", entry)
 
+    def test_shim_off_switch_matches_plugin_semantics(self):
+        d = tempfile.mkdtemp()
+        shims, realbin = os.path.join(d, "shims"), os.path.join(d, "real")
+        os.makedirs(realbin)
+        tool = os.path.join(realbin, "vitest")
+        Path(tool).write_text("#!/bin/sh\necho \"${LOAD_GATE_ACTIVE:-none}\"\n")
+        os.chmod(tool, 0o755)
+        self.assertEqual(run("shim", shims).returncode, 0)
+
+        base = {k: v for k, v in os.environ.items() if k != "LOAD_GATE_ACTIVE"}
+        base.update(PATH=realbin + ":" + shims + ":/usr/bin:/bin",
+                    LOAD_GATE_DIR=os.path.join(d, "st"),
+                    LOAD_GATE_MIN_FREE="0", LOAD_GATE_LOAD_FACTOR="1000",
+                    LOAD_GATE_SLOTS_TESTS="1")
+        # off values 1/true/yes/on run the real tool directly; 0/empty/other keep the gate
+        for off, expected in (("1", "none"), ("true", "none"), ("yes", "none"), ("on", "none"),
+                              ("0", "tests"), ("false", "tests"), ("", "tests")):
+            env = {**base, "LOAD_GATE_OFF": off}
+            r = subprocess.run([os.path.join(shims, "vitest")], env=env,
+                                capture_output=True, text=True, timeout=10)
+            self.assertEqual(r.stdout.strip(), expected, "LOAD_GATE_OFF=%r" % off)
+
 
 class Orphans(unittest.TestCase):
     P = {"uid": os.getuid(), "pid": 10, "ppid": 1, "tty": "??", "age": 7200, "rss_mb": 100.0, "cpu": 0.0, "comm": "node", "cmd": "node server.js"}
