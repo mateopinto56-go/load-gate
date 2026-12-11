@@ -29,7 +29,7 @@ orphan-scan --apply         # termina lo que listó
 
 Códigos de salida: el del propio comando; `75` si se agotó la espera de una plaza; `127` si no se pudo arrancar. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
 
-Plugin de OpenCode: añade `plugin/load-gate-plugin.js` a tu configuración. Variables: `LOAD_GATE_BIN` (ruta del ejecutable), `LOAD_GATE_OFF=1`, `LOAD_GATE_EXCLUDE_DIRS` (prefijos separados por dos puntos que nunca se envuelven).
+Plugin de OpenCode: añade `plugin/load-gate-plugin.js` a tu configuración. Variables: `LOAD_GATE_BIN` (ruta del ejecutable), `LOAD_GATE_OFF` (desactiva plugin y shims cuando el valor es `1`/`true`/`yes`/`on`, sin distinguir mayúsculas; `0` o vacío mantienen el gate activo), `LOAD_GATE_EXCLUDE_DIRS` (prefijos separados por dos puntos que nunca se envuelven).
 
 ## Límites
 

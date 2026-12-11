@@ -258,7 +258,9 @@ SHIM_TXT = """#!/bin/sh
 SELF_DIR=$(cd "$(dirname "$0")" && pwd -P)
 CLEAN_PATH=$(printf '%%s\\n' "$PATH" | tr ':' '\\n' | while IFS= read -r d; do [ "$(cd "$d" 2>/dev/null && pwd -P)" = "$SELF_DIR" ] || printf '%%s\\n' "$d"; done | paste -sd: -)
 REAL=$(PATH="$CLEAN_PATH" command -v %(n)s) || { echo "shim: real %(n)s not found" >&2; exit 127; }
-[ -n "$LOAD_GATE_OFF" ] && exec "$REAL" "$@"
+case "$(printf '%%s' "${LOAD_GATE_OFF:-}" | tr 'A-Z' 'a-z')" in
+  1|true|yes|on) exec "$REAL" "$@" ;;
+esac
 exec "%(gate)s" run --class %(c)s -- "$REAL" "$@"
 """
 
@@ -272,7 +274,7 @@ def cmd_shim(a):
             fh.write(SHIM_TXT % {"n": n, "c": c, "gate": me})
         os.chmod(p, 0o755)
         print("shim:", p)
-    print("To enable: export PATH=%s:$PATH  (LOAD_GATE_OFF=1 disables it)" % os.path.abspath(a.dir))
+    print("To enable: export PATH=%s:$PATH  (LOAD_GATE_OFF=1/true/yes/on disables it)" % os.path.abspath(a.dir))
     return 0
 
 
