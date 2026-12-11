@@ -29,10 +29,10 @@ test("quotes are escaped", () => {
 });
 
 test("off switch accepts 1/true/yes/on and leaves the gate on otherwise", () => {
-  for (const v of ["1", "true", "TRUE", "yes", "on"]) {
+  for (const v of ["1", "true", "TRUE", "yes", "on", " 1 ", " true "]) {
     assert.equal(wrap("pytest", [], { LOAD_GATE_OFF: v }), null, v);
   }
-  for (const v of ["0", "false", "no", "off", "", undefined]) {
+  for (const v of ["0", "false", "no", "off", "", undefined, " no "]) {
     assert.ok(wrap("pytest", [], { LOAD_GATE_OFF: v }), v);
   }
 });
