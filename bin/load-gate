@@ -210,7 +210,11 @@ def cmd_run(a):
         return 2
     cmd = a.command
     if os.environ.get("LOAD_GATE_ACTIVE"):  # nested: a slot is already held
-        os.execvp(cmd[0], cmd)
+        try:
+            os.execvp(cmd[0], cmd)
+        except OSError as e:
+            print("[load-gate] could not run: %s" % e, file=sys.stderr)
+            return 127
     timeout = a.timeout if a.timeout is not None else env_f("LOAD_GATE_TIMEOUT", 3600)
     try:
         fd, waited = acquire(a.cls, project(), " ".join(cmd)[:200], timeout, not a.no_gate)
