@@ -258,8 +258,7 @@ SHIM_TXT = """#!/bin/sh
 SELF_DIR=$(cd "$(dirname "$0")" && pwd -P)
 CLEAN_PATH=$(printf '%%s\\n' "$PATH" | tr ':' '\\n' | while IFS= read -r d; do [ "$(cd "$d" 2>/dev/null && pwd -P)" = "$SELF_DIR" ] || printf '%%s\\n' "$d"; done | paste -sd: -)
 REAL=$(PATH="$CLEAN_PATH" command -v %(n)s) || { echo "shim: real %(n)s not found" >&2; exit 127; }
-OFF_VAL=$(printf '%%s' "${LOAD_GATE_OFF:-}" | tr -d '[:space:]' | tr 'A-Z' 'a-z')
-case "$OFF_VAL" in
+case "$(printf '%%s' "${LOAD_GATE_OFF:-}" | tr 'A-Z' 'a-z')" in
   1|true|yes|on) exec "$REAL" "$@" ;;
 esac
 exec "%(gate)s" run --class %(c)s -- "$REAL" "$@"
