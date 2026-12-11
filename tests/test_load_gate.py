@@ -110,6 +110,10 @@ class Cli(unittest.TestCase):
         r = run("run", "--class", "demo", "--no-gate", "--", sys.executable, str(BIN / "load-gate"), "run", "--class", "demo", "--", "echo", "inner")
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("inner", r.stdout)
 
+    def test_nested_missing_command_exits_127(self):
+        r = run("run", "--class", "demo", "--", "no-such-command-xyz", env={"LOAD_GATE_ACTIVE": "demo"})
+        self.assertEqual(r.returncode, 127, r.stderr); self.assertNotIn("Traceback", r.stderr)
+
     def test_interrupt_while_queued_exits_cleanly(self):
         import signal
         d = tempfile.mkdtemp()
