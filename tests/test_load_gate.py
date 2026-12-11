@@ -169,9 +169,11 @@ class Cli(unittest.TestCase):
                     LOAD_GATE_DIR=os.path.join(d, "st"),
                     LOAD_GATE_MIN_FREE="0", LOAD_GATE_LOAD_FACTOR="1000",
                     LOAD_GATE_SLOTS_TESTS="1")
-        # off values 1/true/yes/on run the real tool directly; 0/empty/other keep the gate
+        # off values 1/true/yes/on (also padded, case-insensitive) run the real
+        # tool directly; 0/empty/other keep the gate
         for off, expected in (("1", "none"), ("true", "none"), ("yes", "none"), ("on", "none"),
-                              ("0", "tests"), ("false", "tests"), ("", "tests")):
+                              (" 1 ", "none"), (" true ", "none"), ("0", "tests"),
+                              ("false", "tests"), (" no ", "tests"), ("", "tests")):
             env = {**base, "LOAD_GATE_OFF": off}
             r = subprocess.run([os.path.join(shims, "vitest")], env=env,
                                 capture_output=True, text=True, timeout=10)
