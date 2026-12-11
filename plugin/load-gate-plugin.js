@@ -12,7 +12,7 @@ export const CLASSES = [
 const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
 
 const OFF_VALUES = new Set(["1", "true", "yes", "on"]);
-const off = (v) => OFF_VALUES.has(String(v ?? "").trim().toLowerCase());
+const off = (v) => OFF_VALUES.has(String(v ?? "").toLowerCase());
 
 export function wrap(cmd, dirs = [], env = process.env) {
   if (off(env.LOAD_GATE_OFF) || typeof cmd !== "string" || !cmd.trim()) return null;
