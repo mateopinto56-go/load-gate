@@ -17,6 +17,16 @@ export PATH="$PWD/bin:$PATH"
 
 Python 3.8+ (macOS or Linux). The plugin needs Node 20+. Configuration: `examples/load-gate.example.conf`.
 
+## We install it for you
+
+Rather not set it up yourself? We can do it for you:
+
+- put `load-gate` in front of the heavy jobs (tests, browsers, renders) on your shared machine or CI runner;
+- size the class slots and the load and memory gates for your hardware, and set up `orphan-scan` starting in dry run;
+- leave it tested, documented and handed over to your team.
+
+Tell us what you run today and you get scope and timeline before any work starts: [We install it for you](https://github.com/mateopinto56-go/agent-ops-toolkit/blob/main/docs/lo-instalamos.md?utm_source=github&utm_medium=readme&utm_campaign=load-gate).
+
 ## Example
 
 ```sh
@@ -44,7 +54,3 @@ bash tests/run.sh
 ## License
 
 MIT, see [LICENSE](LICENSE).
-
----
-
-Want it set up for you? → [We install it for you](https://github.com/mateopinto56-go/agent-ops-toolkit/blob/main/docs/lo-instalamos.md?utm_source=github&utm_medium=readme&utm_campaign=load-gate)
