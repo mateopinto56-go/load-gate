@@ -188,13 +188,15 @@ class Cli(unittest.TestCase):
     def test_shim_dir_that_is_a_dangling_symlink_exits_2(self):
         d = tempfile.mkdtemp(); link = os.path.join(d, "shims")
         os.symlink(os.path.join(d, "missing"), link)
-        r = run("shim", link)
-        self.assertEqual(r.returncode, 2); self.assertNotIn("Traceback", r.stderr)
+        for arg in (link, link + "/"):
+            r = run("shim", arg)
+            self.assertEqual(r.returncode, 2, arg); self.assertNotIn("Traceback", r.stderr)
 
     def test_shim_dir_that_is_a_file_exits_2(self):
         f = os.path.join(tempfile.mkdtemp(), "afile"); Path(f).write_text("x")
-        r = run("shim", f)
-        self.assertEqual(r.returncode, 2); self.assertNotIn("Traceback", r.stderr)
+        for arg in (f, f + "/"):
+            r = run("shim", arg)
+            self.assertEqual(r.returncode, 2, arg); self.assertNotIn("Traceback", r.stderr)
 
     def test_shim_is_skipped_when_path_entry_is_not_canonical(self):
         d = tempfile.mkdtemp()
