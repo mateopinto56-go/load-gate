@@ -1,4 +1,5 @@
 import contextlib, importlib.machinery, importlib.util, io, json, os, subprocess, sys, tempfile, time, unittest
+from unittest import mock
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
@@ -223,7 +224,14 @@ class Orphans(unittest.TestCase):
         self.assertEqual(self.main_with_env(["--help"], ORPHAN_AGE_MIN="abc"), 0)
 
     def test_bad_kill_wait_env_is_a_usage_error(self):
-        self.assertEqual(self.main_with_env(["--apply"], ORPHAN_KILL_WAIT="soon"), 2)
+        # mocked so a regression in the validation can never reach real processes
+        with mock.patch.object(orph, "list_processes", return_value=[]) as lp, \
+             mock.patch.object(orph, "launchd_pids", return_value=set()), \
+             mock.patch.object(orph, "apply") as ap:
+            for bad in ("soon", "-1", "inf", "nan"):
+                self.assertEqual(self.main_with_env(["--apply"], ORPHAN_AGE_MIN="30", ORPHAN_KILL_WAIT=bad), 2, bad)
+            lp.assert_not_called()
+            ap.assert_not_called()
 
     P = {"uid": os.getuid(), "pid": 10, "ppid": 1, "tty": "??", "age": 7200, "rss_mb": 100.0, "cpu": 0.0, "comm": "node", "cmd": "node server.js"}
 
