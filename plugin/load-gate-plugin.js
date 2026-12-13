@@ -1,7 +1,7 @@
 // OpenCode plugin: wrap heavy shell commands (browsers, test runners, renders, audits) in the
 // load-gate queue so that many agents together do not saturate the machine.
 //   LOAD_GATE_BIN           path to the load-gate executable (default: "load-gate" on PATH)
-//   LOAD_GATE_OFF=1         disable the plugin
+//   LOAD_GATE_OFF           disable the plugin when the value is 1/true/yes/on (case-insensitive)
 //   LOAD_GATE_EXCLUDE_DIRS  colon-separated directory prefixes that are never wrapped
 export const CLASSES = [
   ["lighthouse", /\b(lighthouse|lhci)\b/],
@@ -11,8 +11,11 @@ export const CLASSES = [
 ];
 const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
 
+const OFF_VALUES = new Set(["1", "true", "yes", "on"]);
+const off = (v) => OFF_VALUES.has(String(v ?? "").toLowerCase());
+
 export function wrap(cmd, dirs = [], env = process.env) {
-  if (env.LOAD_GATE_OFF === "1" || typeof cmd !== "string" || !cmd.trim()) return null;
+  if (off(env.LOAD_GATE_OFF) || typeof cmd !== "string" || !cmd.trim()) return null;
   if (/(^|[\s;&|('"\/])load-gate['"]?\s+(run|status|shim)\b/.test(cmd)) return null;
   const excluded = (env.LOAD_GATE_EXCLUDE_DIRS || "").split(":").filter(Boolean);
   if (dirs.some((d) => typeof d === "string" && excluded.some((e) => d === e || d.startsWith(e.endsWith("/") ? e : e + "/")))) return null;
