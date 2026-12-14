@@ -2,9 +2,6 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
 title: "load-gate"
-abstract: >-
-  A global queue for heavy work, so that many automated agents or CI-like jobs
-  sharing one machine do not saturate it.
 authors:
   - family-names: "Pinto"
     given-names: "Mateo"
