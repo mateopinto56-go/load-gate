@@ -316,6 +316,19 @@ class Orphans(unittest.TestCase):
             self.assertIn("skipped", Path(log).read_text())
         finally:
             os.environ.pop("ORPHAN_KILL_WAIT")
+    def test_apply_with_bare_log_filename_does_not_crash(self):
+        # ORPHAN_LOG may be a bare file name with no directory component;
+        # os.makedirs("") must not raise a FileNotFoundError traceback.
+        import shutil
+        d = tempfile.mkdtemp()
+        orig = os.getcwd()
+        try:
+            os.chdir(d)
+            log = orph.apply([({**self.P, "pid": 2 ** 22 + 9999}, "x")], wait=0, log="plain.tsv")
+            self.assertTrue(os.path.exists(log))
+        finally:
+            os.chdir(orig)
+            shutil.rmtree(d, ignore_errors=True)
 
 
 class ExampleConfig(unittest.TestCase):

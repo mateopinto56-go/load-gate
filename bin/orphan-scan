@@ -144,7 +144,9 @@ def apply(items, wait=None, log=None):
         except ValueError:
             wait = 10.0
     log = log or log_path()
-    os.makedirs(os.path.dirname(log), exist_ok=True)
+    logdir = os.path.dirname(log)
+    if logdir:
+        os.makedirs(logdir, exist_ok=True)
     fresh = not os.path.exists(log)
     current = {p["pid"]: p for p in list_processes()}
     with open(log, "a") as f:
