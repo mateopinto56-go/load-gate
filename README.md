@@ -17,6 +17,16 @@ export PATH="$PWD/bin:$PATH"
 
 Python 3.8+ (macOS or Linux). The plugin needs Node 20+. Configuration: `examples/load-gate.example.conf`.
 
+## We install it for you
+
+Rather not set it up yourself? We can do it for you:
+
+- put `load-gate` in front of the heavy jobs (tests, browsers, renders) on your shared machine or CI runner;
+- size the class slots and the load and memory gates for your hardware, and set up `orphan-scan` starting in dry run;
+- leave it tested, documented and handed over to your team.
+
+Tell us what you run today and you get scope and timeline before any work starts: [We install it for you](https://github.com/mateopinto56-go/agent-ops-toolkit/blob/main/docs/lo-instalamos.md?utm_source=github&utm_medium=readme&utm_campaign=load-gate).
+
 ## Example
 
 ```sh
@@ -29,7 +39,7 @@ orphan-scan --apply         # terminate what it listed
 
 Exit codes: the command's own; `75` if the wait for a slot timed out; `127` if it could not be started. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
 
-OpenCode plugin: add `plugin/load-gate-plugin.js` to your OpenCode config. Environment: `LOAD_GATE_BIN` (path to the executable), `LOAD_GATE_OFF=1`, `LOAD_GATE_EXCLUDE_DIRS` (colon-separated prefixes never wrapped).
+OpenCode plugin: add `plugin/load-gate-plugin.js` to your OpenCode config. Environment: `LOAD_GATE_BIN` (path to the executable), `LOAD_GATE_OFF` (disable the plugin and shims when the value is `1`/`true`/`yes`/`on`, case-insensitive; `0` or an empty value keeps the gate on), `LOAD_GATE_EXCLUDE_DIRS` (colon-separated prefixes never wrapped).
 
 ## Limits
 
