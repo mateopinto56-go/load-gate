@@ -210,9 +210,17 @@ def cmd_run(a):
         return 2
     cmd = a.command
     if os.environ.get("LOAD_GATE_ACTIVE"):  # nested: a slot is already held
-        os.execvp(cmd[0], cmd)
+        try:
+            os.execvp(cmd[0], cmd)
+        except OSError as e:
+            print("[load-gate] could not run: %s" % e, file=sys.stderr)
+            return 127
     timeout = a.timeout if a.timeout is not None else env_f("LOAD_GATE_TIMEOUT", 3600)
-    fd, waited = acquire(a.cls, project(), " ".join(cmd)[:200], timeout, not a.no_gate)
+    try:
+        fd, waited = acquire(a.cls, project(), " ".join(cmd)[:200], timeout, not a.no_gate)
+    except KeyboardInterrupt:  # Ctrl-C while queued: leave quietly, the ticket is removed by acquire()
+        print("[load-gate] interrupted while waiting for %s" % a.cls, file=sys.stderr)
+        return 130
     if fd is None:
         print("[load-gate] timeout after %.0fs waiting for %s" % (waited, a.cls), file=sys.stderr)
         return EX_TIMEOUT
@@ -230,9 +238,11 @@ def cmd_run(a):
 
 def cmd_status(a):
     sd = state_dir()
-    g = gate()
-    print("gate: %s | load %.1f/%d cores | free memory %s%%" % (
-        "OPEN" if g is None else "CLOSED (" + g + ")", os.getloadavg()[0], os.cpu_count() or 1, mem_free_pct()))
+    free = mem_free_pct()
+    g = gate(free=free)
+    print("gate: %s | load %.1f/%d cores | free memory %s" % (
+        "OPEN" if g is None else "CLOSED (" + g + ")", os.getloadavg()[0], os.cpu_count() or 1,
+        "unknown" if free is None else "%s%%" % free))
     names = list(CLASSES)
     base = os.path.join(sd, "slots")
     if os.path.isdir(base):
@@ -251,10 +261,12 @@ def cmd_status(a):
 
 SHIM_TXT = """#!/bin/sh
 # load-gate shim for %(n)s (class %(c)s)
-SELF_DIR=$(cd "$(dirname "$0")" && pwd)
-CLEAN_PATH=$(printf %%s "$PATH" | tr ':' '\\n' | grep -vxF "$SELF_DIR" | paste -sd: -)
+SELF_DIR=$(cd "$(dirname "$0")" && pwd -P)
+CLEAN_PATH=$(printf '%%s\\n' "$PATH" | tr ':' '\\n' | while IFS= read -r d; do [ "$(cd "$d" 2>/dev/null && pwd -P)" = "$SELF_DIR" ] || printf '%%s\\n' "$d"; done | paste -sd: -)
 REAL=$(PATH="$CLEAN_PATH" command -v %(n)s) || { echo "shim: real %(n)s not found" >&2; exit 127; }
-[ -n "$LOAD_GATE_OFF" ] && exec "$REAL" "$@"
+case "$(printf '%%s' "${LOAD_GATE_OFF:-}" | tr 'A-Z' 'a-z')" in
+  1|true|yes|on) exec "$REAL" "$@" ;;
+esac
 exec "%(gate)s" run --class %(c)s -- "$REAL" "$@"
 """
 
@@ -268,7 +280,7 @@ def cmd_shim(a):
             fh.write(SHIM_TXT % {"n": n, "c": c, "gate": me})
         os.chmod(p, 0o755)
         print("shim:", p)
-    print("To enable: export PATH=%s:$PATH  (LOAD_GATE_OFF=1 disables it)" % os.path.abspath(a.dir))
+    print("To enable: export PATH=%s:$PATH  (LOAD_GATE_OFF=1/true/yes/on disables it)" % os.path.abspath(a.dir))
     return 0
 
 
