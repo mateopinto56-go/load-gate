@@ -160,6 +160,45 @@ class Cli(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertTrue(os.access(os.path.join(d, "vitest"), os.X_OK))
 
+    def test_shim_keeps_foreign_files_and_is_idempotent(self):
+        d = tempfile.mkdtemp()
+        foreign = os.path.join(d, "vitest")
+        Path(foreign).write_text("#!/bin/sh\necho real\n")
+        r = run("shim", d)
+        self.assertNotEqual(r.returncode, 0); self.assertIn("skip (exists, not a shim)", r.stderr)
+        self.assertEqual(Path(foreign).read_text(), "#!/bin/sh\necho real\n")
+        os.unlink(foreign)
+        self.assertEqual(run("shim", d).returncode, 0)
+        self.assertEqual(run("shim", d).returncode, 0)
+
+    def test_shim_leaves_a_symlink_to_another_shim_alone(self):
+        d = tempfile.mkdtemp()
+        self.assertEqual(run("shim", d).returncode, 0)
+        target, link = os.path.join(d, "playwright"), os.path.join(d, "vitest")
+        before = Path(target).read_text()
+        os.unlink(link); os.symlink(target, link)
+        for n in ("chrome-headless-shell", "lighthouse"):
+            os.unlink(os.path.join(d, n))
+        r = run("shim", d)
+        self.assertEqual(r.returncode, 1); self.assertIn("skip (exists, not a shim): %s" % link, r.stderr)
+        self.assertTrue(os.path.islink(link)); self.assertEqual(os.readlink(link), target)
+        self.assertEqual(Path(target).read_text(), before)
+        for n in ("chrome-headless-shell", "lighthouse"):
+            self.assertTrue(os.access(os.path.join(d, n), os.X_OK))
+
+    def test_shim_dir_that_is_a_dangling_symlink_exits_2(self):
+        d = tempfile.mkdtemp(); link = os.path.join(d, "shims")
+        os.symlink(os.path.join(d, "missing"), link)
+        for arg in (link, link + "/"):
+            r = run("shim", arg)
+            self.assertEqual(r.returncode, 2, arg); self.assertNotIn("Traceback", r.stderr)
+
+    def test_shim_dir_that_is_a_file_exits_2(self):
+        f = os.path.join(tempfile.mkdtemp(), "afile"); Path(f).write_text("x")
+        for arg in (f, f + "/"):
+            r = run("shim", arg)
+            self.assertEqual(r.returncode, 2, arg); self.assertNotIn("Traceback", r.stderr)
+
     def test_shim_is_skipped_when_path_entry_is_not_canonical(self):
         d = tempfile.mkdtemp()
         shims, real = os.path.join(d, "shims"), os.path.join(d, "real")
