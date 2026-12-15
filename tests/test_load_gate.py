@@ -1,4 +1,4 @@
-import contextlib, importlib.machinery, importlib.util, io, json, os, subprocess, sys, tempfile, time, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, os, stat, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
@@ -184,6 +184,21 @@ class Cli(unittest.TestCase):
         self.assertEqual(Path(target).read_text(), before)
         for n in ("chrome-headless-shell", "lighthouse"):
             self.assertTrue(os.access(os.path.join(d, n), os.X_OK))
+
+    def test_shim_leaves_a_fifo_alone(self):
+        d = tempfile.mkdtemp(); fifo = os.path.join(d, "vitest")
+        os.mkfifo(fifo)
+        r = run("shim", d, timeout=10)  # opening a FIFO for reading would block
+        self.assertEqual(r.returncode, 1); self.assertIn("skip (exists, not a shim): %s" % fifo, r.stderr)
+        self.assertTrue(stat.S_ISFIFO(os.lstat(fifo).st_mode))
+
+    def test_shim_leaves_a_file_with_only_a_look_alike_header_alone(self):
+        d = tempfile.mkdtemp(); foreign = os.path.join(d, "vitest")
+        text = "#!/bin/sh\n# load-gate shim for something else\necho real\n"
+        Path(foreign).write_text(text)
+        r = run("shim", d)
+        self.assertEqual(r.returncode, 1); self.assertIn("skip (exists, not a shim)", r.stderr)
+        self.assertEqual(Path(foreign).read_text(), text)
 
     def test_shim_dir_that_is_a_dangling_symlink_exits_2(self):
         d = tempfile.mkdtemp(); link = os.path.join(d, "shims")

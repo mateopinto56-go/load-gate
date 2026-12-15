@@ -10,7 +10,7 @@ free memory) must also be open. Configuration: environment variables, see README
   load-gate status
   load-gate shim DIR      create wrapper scripts for common heavy tools
 """
-import argparse, fcntl, json, os, random, re, signal, subprocess, sys, time
+import argparse, fcntl, json, os, random, re, signal, stat, subprocess, sys, time
 
 CLASSES = {"browser": 2, "tests": 2, "render": 1, "lighthouse": 1}
 SHIMS = {"chrome-headless-shell": "browser", "playwright": "tests", "vitest": "tests", "lighthouse": "lighthouse"}
@@ -259,6 +259,7 @@ def cmd_status(a):
     return 0
 
 
+SHIM_HEAD = "# load-gate shim for %(n)s (class %(c)s)"
 SHIM_TXT = """#!/bin/sh
 # load-gate shim for %(n)s (class %(c)s)
 SELF_DIR=$(cd "$(dirname "$0")" && pwd -P)
@@ -283,18 +284,25 @@ def cmd_shim(a):
         p = os.path.join(a.dir, n)
         if os.path.lexists(p):
             ours = False
-            if not os.path.islink(p):  # open() would follow a link and rewrite its target
-                try:
-                    with open(p) as fh:
+            try:  # only a regular file can be ours: a link, FIFO or device is skipped without being opened
+                if stat.S_ISREG(os.lstat(p).st_mode):
+                    fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                    with os.fdopen(fd) as fh:
                         fh.readline()
-                        ours = fh.readline().startswith("# load-gate shim for")
-                except (OSError, UnicodeDecodeError):
-                    pass
+                        ours = fh.readline().rstrip("\n") == SHIM_HEAD % {"n": n, "c": c}
+            except (OSError, UnicodeDecodeError):
+                pass
             if not ours:  # never overwrite a real tool, or a symlink to one
                 print("skip (exists, not a shim): %s" % p, file=sys.stderr)
                 skipped = True
                 continue
-        with open(p, "w") as fh:
+        try:  # O_NOFOLLOW: an entry swapped for a symlink since the check above is refused, not followed
+            fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o755)
+        except OSError:
+            print("skip (exists, not a shim): %s" % p, file=sys.stderr)
+            skipped = True
+            continue
+        with os.fdopen(fd, "w") as fh:
             fh.write(SHIM_TXT % {"n": n, "c": c, "gate": me})
         os.chmod(p, 0o755)
         print("shim:", p)
