@@ -11,7 +11,7 @@ A global queue for heavy work, so that many automated agents or CI-like jobs sha
 ## Install
 
 ```sh
-git clone <this repo> && cd load-gate && chmod +x bin/*
+git clone https://github.com/mateopinto56-go/load-gate.git && cd load-gate && chmod +x bin/*
 export PATH="$PWD/bin:$PATH"
 ```
 
