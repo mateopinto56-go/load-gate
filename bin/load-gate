@@ -143,6 +143,15 @@ def in_use(sd, cls):
     return out
 
 
+def terminal_reaches(pid):
+    """True if this program and pid share the foreground of a terminal: Ctrl-C has already reached both."""
+    try:
+        with open("/dev/tty") as tty:
+            return os.tcgetpgrp(tty.fileno()) == os.getpgrp() == os.getpgid(pid)
+    except OSError:
+        return False
+
+
 def order(ts, used):
     """Fair order: fewest slots held by the project first, then the oldest."""
     return sorted(ts, key=lambda t: (used.get(t["project"], 0), t["ts"], t["pid"]))
@@ -236,8 +245,12 @@ def cmd_run(a):
     except OSError as e:
         print("[load-gate] could not run: %s" % e, file=sys.stderr)
         return 127
+
+    def forward(sg, frame):
+        if sg != signal.SIGINT or not terminal_reaches(child.pid):  # a second SIGINT makes test runners skip their cleanup
+            child.send_signal(sg)
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(s, lambda sg, fr: child.send_signal(sg))
+        signal.signal(s, forward)
     rc = child.wait()
     return rc if rc >= 0 else 128 - rc  # the fd closes on exit: the slot is freed
 

@@ -1,4 +1,4 @@
-import contextlib, importlib.machinery, importlib.util, io, json, os, subprocess, sys, tempfile, time, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, os, pty, select, signal, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 from pathlib import Path
 
@@ -264,6 +264,52 @@ class Cli(unittest.TestCase):
             r = subprocess.run([os.path.join(shims, "vitest")], env=env,
                                 capture_output=True, text=True, timeout=10)
             self.assertEqual(r.stdout.strip(), expected, "LOAD_GATE_OFF=%r" % off)
+
+
+class CtrlC(unittest.TestCase):
+    CHILD = """import os, signal, sys, time
+n = [0]
+def f(*a): n[0] += 1
+signal.signal(signal.SIGINT, f)
+if "own-session" in sys.argv: os.setsid()
+print("READY", flush=True)
+t = time.time()
+while time.time() - t < 2: time.sleep(0.05)
+print("SIGINT=%d" % n[0], flush=True)
+"""
+
+    def command(self, *args):
+        env = {**os.environ, "LOAD_GATE_DIR": tempfile.mkdtemp()}; env.pop("LOAD_GATE_ACTIVE", None)
+        return [sys.executable, str(BIN / "load-gate"), "run", "--class", "demo", "--no-gate", "--", sys.executable, "-c", self.CHILD, *args], env
+
+    def in_terminal(self, *args):
+        """Press Ctrl-C once in a terminal of its own; returns what was printed."""
+        argv, env = self.command(*args)
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execvpe(argv[0], argv, env)
+        out, limit, pressed = b"", time.time() + 20, False
+        while time.time() < limit and b"SIGINT=" not in out:
+            if select.select([fd], [], [], 0.1)[0]:
+                try: out += os.read(fd, 4096)
+                except OSError: break
+            if b"READY" in out and not pressed:
+                time.sleep(0.3); os.write(fd, b"\x03"); pressed = True
+        os.close(fd); os.waitpid(pid, 0)
+        return out
+
+    def test_one_ctrl_c_reaches_the_command_once(self):  # a second one makes test runners skip their cleanup
+        self.assertIn(b"SIGINT=1", self.in_terminal())
+
+    def test_a_command_in_its_own_session_still_gets_it(self):  # the terminal does not reach it
+        self.assertIn(b"SIGINT=1", self.in_terminal("own-session"))
+
+    def test_without_a_terminal_it_is_passed_on(self):
+        argv, env = self.command()
+        p = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, start_new_session=True)
+        self.assertEqual(p.stdout.readline(), b"READY\n"); time.sleep(0.2)
+        p.send_signal(signal.SIGINT)
+        self.assertIn(b"SIGINT=1", p.communicate(timeout=20)[0])
 
 
 class Orphans(unittest.TestCase):
