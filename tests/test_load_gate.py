@@ -208,6 +208,15 @@ class Cli(unittest.TestCase):
         r = run("status")
         self.assertEqual(r.returncode, 0); self.assertIn("browser:", r.stdout)
 
+    def test_status_shows_a_command_that_is_not_utf8(self):
+        d = tempfile.mkdtemp()
+        fd = lg.try_slot(d, "demo", {"pid": 7, "project": "p", "cmd": "convert caf\udce9.mp4"})  # as Python reads the byte E9
+        try:
+            r = run("status", env={"LOAD_GATE_DIR": d, "PYTHONIOENCODING": "utf-8"})
+        finally:
+            os.close(fd)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("convert caf\\udce9.mp4", r.stdout)
+
     def test_shim_creates_executables(self):
         d = tempfile.mkdtemp()
         r = run("shim", d)

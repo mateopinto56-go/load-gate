@@ -243,6 +243,8 @@ def cmd_run(a):
 
 
 def cmd_status(a):
+    if hasattr(sys.stdout, "reconfigure"):  # a command may carry a file name that is not UTF-8
+        sys.stdout.reconfigure(errors="backslashreplace")
     sd = state_dir()
     free = mem_free_pct()
     g = gate(free=free)
