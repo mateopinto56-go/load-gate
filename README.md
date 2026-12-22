@@ -15,7 +15,7 @@ git clone https://github.com/mateopinto56-go/load-gate.git && cd load-gate && ch
 export PATH="$PWD/bin:$PATH"
 ```
 
-Python 3.8+ (macOS or Linux). The plugin needs Node 20+. Configuration: `examples/load-gate.example.conf`.
+Python 3.8+ (macOS or Linux). The plugin needs Node 20.19+ or 22.7+. Configuration: `examples/load-gate.example.conf`.
 
 ## We install it for you
 

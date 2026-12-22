@@ -4,8 +4,8 @@ Thanks for your interest in improving load-gate. Small, focused changes are the 
 
 ## Requirements
 
-- Python 3.10 or newer (CI uses 3.12)
-- Node.js 22 or newer
+- Python 3.8 or newer (CI uses 3.12)
+- Node.js 20.19+ or 22.7+ (CI uses 22)
 - Bash
 
 ## Setup
