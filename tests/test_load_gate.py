@@ -362,7 +362,8 @@ class Orphans(unittest.TestCase):
         c = self.child(); lst = os.path.join(tempfile.mkdtemp(), "orphans.json")
         self.assertEqual(self.scan(["--list", lst], [c])[0], 0)
         rows = json.loads(Path(lst).read_text())
-        rows[0]["id"] = rows[0]["id"].replace(" %d " % os.getpid(), " 1 ", 1); Path(lst).write_text(json.dumps(rows))
+        parts = rows[0]["id"].split(" "); parts[parts.index(str(os.getpid()))] = "1"  # on macOS the parent comes first
+        rows[0]["id"] = " ".join(parts); Path(lst).write_text(json.dumps(rows))
         rc, out = self.scan(["--apply", "--list", lst], [c]); time.sleep(0.2)
         self.assertEqual(rc, 0); self.assertIsNone(c.poll()); self.assertIn("skipped %d" % c.pid, out); self.assertIn("--age-min", out)
 
