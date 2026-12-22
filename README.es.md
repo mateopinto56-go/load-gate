@@ -32,10 +32,11 @@ Cuéntanos qué usas hoy y te respondemos con alcance y plazo antes de empezar: 
 ```sh
 load-gate run --class tests -- npm test
 load-gate status
-load-gate shim ~/.load-gate-shims && export PATH=~/.load-gate-shims:$PATH   # envuelve vitest, playwright, lighthouse...
-orphan-scan                 # simulación
-orphan-scan --apply         # termina lo que listó
+load-gate shim ~/.load-gate-shims && export PATH=~/.load-gate-shims:$PATH
+orphan-scan
 ```
+
+`shim` envuelve vitest, playwright, lighthouse y chrome-headless-shell. `orphan-scan` solo lista. Revisa antes esa lista: `orphan-scan --apply` la vuelve a hacer y termina los procesos que salgan en ella.
 
 Códigos de salida: el del propio comando; `75` si se agotó la espera de una plaza; `127` si no se pudo arrancar. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
 

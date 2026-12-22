@@ -32,10 +32,11 @@ Tell us what you run today and you get scope and timeline before any work starts
 ```sh
 load-gate run --class tests -- npm test
 load-gate status
-load-gate shim ~/.load-gate-shims && export PATH=~/.load-gate-shims:$PATH   # wrap vitest, playwright, lighthouse...
-orphan-scan                 # dry run
-orphan-scan --apply         # terminate what it listed
+load-gate shim ~/.load-gate-shims && export PATH=~/.load-gate-shims:$PATH
+orphan-scan
 ```
+
+`shim` wraps vitest, playwright, lighthouse and chrome-headless-shell. `orphan-scan` only lists. Review that list first: `orphan-scan --apply` makes the list again and terminates the processes on it.
 
 Exit codes: the command's own; `75` if the wait for a slot timed out; `127` if it could not be started. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
 
