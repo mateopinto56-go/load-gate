@@ -18,7 +18,7 @@ export function wrap(cmd, dirs = [], env = process.env) {
   if (off(env.LOAD_GATE_OFF) || typeof cmd !== "string" || !cmd.trim()) return null;
   if (/(^|[\s;&|('"\/])load-gate['"]?\s+(run|status|shim)\b/.test(cmd)) return null;
   const excluded = (env.LOAD_GATE_EXCLUDE_DIRS || "").split(":").filter(Boolean);
-  if (dirs.some((d) => typeof d === "string" && excluded.some((e) => d === e || d.startsWith(e.endsWith("/") ? e : e + "/")))) return null;
+  if (dirs.some((d) => typeof d === "string" && excluded.some((e) => (d + "/").startsWith(e.endsWith("/") ? e : e + "/")))) return null;
   const hit = CLASSES.find(([, re]) => re.test(cmd));
   if (!hit) return null;
   return `${q(env.LOAD_GATE_BIN || "load-gate")} run --class ${hit[0]} -- /bin/bash -c ${q(cmd)}`;
