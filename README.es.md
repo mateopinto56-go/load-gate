@@ -5,7 +5,7 @@
 Una cola global para trabajo pesado, para que varios agentes automáticos o tareas tipo CI que comparten una máquina no la saturen. Sin dependencias.
 
 - `bin/load-gate`: ejecuta un comando dentro de una **clase** con nombre (`browser`, `tests`, `render`, `lighthouse` u otra). Las plazas son archivos `flock` (el kernel las libera si el proceso muere). La espera es justa: va primero el proyecto con menos plazas ocupadas y luego el más antiguo. Además debe estar abierta una puerta de carga y memoria libre.
-- `bin/orphan-scan`: lista procesos huérfanos (padre PID 1, sin TTY, antiguos, con una lista de nombres permitidos). **Simulación por defecto**; `--apply` envía SIGTERM, luego SIGKILL, y lo registra.
+- `bin/orphan-scan`: lista procesos huérfanos (padre PID 1, sin TTY, antiguos, con una lista de nombres permitidos). **Simulación por defecto**; `--apply` envía SIGTERM, luego SIGKILL, a los procesos de una lista que revisaste, y lo registra.
 - `plugin/load-gate-plugin.js`: plugin de [OpenCode](https://opencode.ai) que envuelve los comandos pesados en `load-gate` automáticamente.
 
 ## Instalación
@@ -33,7 +33,19 @@ Cuéntanos qué usas hoy y te respondemos con alcance y plazo antes de empezar: 
 load-gate run --class tests -- npm test
 load-gate status
 load-gate shim ~/.load-gate-shims && export PATH=~/.load-gate-shims:$PATH
-orphan-scan
+orphan-scan --list orphans.json
+```
+
+`orphan-scan` solo lista. Abre `orphans.json` y quita los procesos que quieras conservar. Después:
+
+```sh
+orphan-scan --apply --list orphans.json
+```
+
+Solo termina los procesos de ese archivo que siguen siendo los mismos: mismo pid, hora de inicio y comando. Si un proceso cambió, u otro ocupa ahora su pid, no lo toca y lo dice. `--apply` a secas ya no funciona: sin `--list` sale con 2 y no termina nada. En cron o launchd, encadena las dos órdenes (ahí nadie revisa la lista):
+
+```sh
+orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"
 ```
 
 `shim` envuelve vitest, playwright, lighthouse y chrome-headless-shell. `orphan-scan` solo lista. Revisa antes esa lista: `orphan-scan --apply` la vuelve a hacer y termina los procesos que salgan en ella.

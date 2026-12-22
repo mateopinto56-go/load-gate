@@ -296,6 +296,128 @@ class Orphans(unittest.TestCase):
         self.assertEqual(orph.parse_etime("1-02:03:04"), 86400 + 7384)
         self.assertEqual(orph.parse_etime("05:10"), 310)
 
+    def scan(self, argv, children, terminal=False):
+        """Run main() seeing only processes started by the test; returns (exit code, output)."""
+        procs = [{**self.P, "pid": c.pid, "cmd": "node child-%d" % c.pid} for c in children]
+        out, env = io.StringIO(), {"ORPHAN_LOG": os.path.join(tempfile.mkdtemp(), "l.tsv"), "ORPHAN_KILL_WAIT": "2", "ORPHAN_AGE_MIN": "30"}
+        with mock.patch.object(orph, "list_processes", return_value=procs), \
+             mock.patch.object(orph, "launchd_pids", return_value=set()), \
+             mock.patch.object(orph, "in_systemd_service", return_value=False), \
+             mock.patch.object(orph.sys, "stdin", mock.Mock(isatty=lambda: terminal)), \
+             mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                rc = orph.main(argv)
+            except SystemExit as e:
+                rc = e.code
+        return rc, out.getvalue()
+
+    def child(self):
+        c = subprocess.Popen(["sleep", "120"], env={"PATH": os.environ["PATH"]})
+        self.addCleanup(c.wait); self.addCleanup(c.kill)
+        return c
+
+    def test_apply_in_a_terminal_does_not_end_what_nobody_reviewed(self):
+        seen, unseen = self.child(), self.child()
+        self.assertEqual(self.scan([], [seen], terminal=True)[0], 0)
+        rc, out = self.scan(["--apply"], [seen, unseen], terminal=True)
+        self.assertIsNone(unseen.poll(), "ended a process that was not in the reviewed list")
+        self.assertIsNone(seen.poll()); self.assertEqual(rc, 2); self.assertIn("--list", out)
+
+    def test_apply_without_a_list_never_ends_anything(self):
+        for terminal in (True, False):
+            c = self.child()
+            rc, out = self.scan(["--apply"], [c], terminal=terminal)
+            time.sleep(0.2)
+            self.assertIsNone(c.poll(), "ended a process that was not in a list")
+            self.assertEqual(rc, 2, out); self.assertIn("--list", out)
+
+    def test_apply_right_after_the_list_works_without_a_terminal(self):
+        c = self.child(); lst = os.path.join(tempfile.mkdtemp(), "orphans.json")
+        Path(lst).write_text("old"); os.chmod(lst, 0o644)
+        self.assertEqual(self.scan(["--list", lst], [c])[0], 0)
+        self.assertEqual(os.stat(lst).st_mode & 0o777, 0o600)
+        rc, out = self.scan(["--apply", "--list", lst], [c])
+        self.assertEqual(rc, 0, out); self.assertEqual(c.wait(5), -15)
+
+    def test_list_to_a_pipe_works_and_leaves_its_permissions_alone(self):
+        r, w = os.pipe()
+        try:
+            try: os.fchmod(w, 0o640)  # macOS does not allow it on a pipe
+            except OSError: pass
+            before = os.fstat(r).st_mode
+            p = subprocess.run([sys.executable, str(BIN / "orphan-scan"), "--list", "/dev/stdout"], stdout=w, stderr=subprocess.PIPE,
+                               text=True, timeout=60, env=dict(os.environ, ORPHAN_NAMES="no-such-program"))
+            self.assertEqual(p.returncode, 0, p.stderr); self.assertEqual(os.fstat(r).st_mode, before)
+            self.assertTrue(os.read(r, 65536).startswith(b"[]"))
+        finally:
+            os.close(r); os.close(w)
+
+    def test_an_empty_list_name_is_an_error(self):  # an unset variable in a script gives an empty one
+        c = self.child()
+        for argv in (["--apply", "--list", ""], ["--list", ""]):
+            rc, out = self.scan(argv, [c]); time.sleep(0.2)
+            self.assertIsNone(c.poll(), "ended a process that was not in a list"); self.assertEqual(rc, 2, out)
+
+    def test_a_list_does_not_survive_a_change_of_parent(self):
+        c = self.child(); lst = os.path.join(tempfile.mkdtemp(), "orphans.json")
+        self.assertEqual(self.scan(["--list", lst], [c])[0], 0)
+        rows = json.loads(Path(lst).read_text())
+        parts = rows[0]["id"].split(" "); parts[parts.index(str(os.getpid()))] = "1"  # on macOS the parent comes first
+        rows[0]["id"] = " ".join(parts); Path(lst).write_text(json.dumps(rows))
+        rc, out = self.scan(["--apply", "--list", lst], [c]); time.sleep(0.2)
+        self.assertEqual(rc, 0); self.assertIsNone(c.poll()); self.assertIn("skipped %d" % c.pid, out); self.assertIn("--age-min", out)
+
+    def test_name_is_not_cut_when_the_path_is_long(self):
+        path = "/Volumes/A-Long-Disk-Name/tools/bin/node"
+        def fake_ps(argv, **kw):  # macOS cuts comm to 16 characters unless it is the last column
+            fields = argv[-1].rstrip("=").split("=,")
+            row = {"uid": "501", "pid": "10", "ppid": "1", "tty": "??", "etime": "02:00:00", "rss": "2048", "pcpu": "0.0",
+                   "comm": path if fields[-1] == "comm" else path[:16], "command": path + " --serve"}
+            return subprocess.CompletedProcess(argv, 0, " ".join(row[f] for f in fields) + "\n", "")
+        with mock.patch.object(orph.subprocess, "run", side_effect=fake_ps):
+            self.assertEqual([p["comm"] for p in orph.list_processes()], ["node"])
+
+    def test_apply_with_a_list_only_ends_the_same_processes(self):
+        seen, unseen, removed, reused = (self.child() for _ in range(4))
+        lst = os.path.join(tempfile.mkdtemp(), "orphans.json")
+        rc, out = self.scan(["--list", lst], [seen, removed, reused], terminal=True)
+        self.assertEqual(rc, 0, out)
+        rows = [r for r in json.loads(Path(lst).read_text()) if r["pid"] != removed.pid]
+        for r in rows:
+            if r["pid"] == reused.pid: r["id"] = "an earlier start " + r["id"]
+        Path(lst).write_text(json.dumps(rows))
+        rc, out = self.scan(["--apply", "--list", lst], [seen, unseen, removed, reused], terminal=True)
+        self.assertEqual(rc, 0, out); self.assertEqual(seen.wait(5), -15)
+        for c in (unseen, removed, reused): self.assertIsNone(c.poll(), out)
+        self.assertIn("skipped %d" % reused.pid, out)
+
+    def test_identity_tells_two_runs_of_the_same_command_apart(self):
+        a = self.child(); first = orph.identity(a.pid)
+        self.assertEqual(orph.identity(a.pid), first); self.assertIn("sleep 120", first)
+        time.sleep(1.1)  # ps on macOS gives the start time in seconds
+        self.assertNotEqual(orph.identity(self.child().pid), first)
+        a.kill(); limit = time.time() + 5
+        while orph.identity(a.pid) and time.time() < limit: time.sleep(0.05)  # finished, but not collected: a zombie
+        self.assertEqual(orph.identity(a.pid), "")
+
+    def test_apply_checks_again_right_before_each_signal(self):
+        c = self.child(); p = {**self.P, "pid": c.pid, "id": orph.identity(c.pid)}
+        log = os.path.join(tempfile.mkdtemp(), "l.tsv")
+        with mock.patch.object(orph, "list_processes", return_value=[p]), mock.patch.object(orph, "identity", return_value="another process"):
+            orph.apply([(p, "x")], wait=0, log=log)
+        self.assertIsNone(c.poll()); self.assertIn("skipped", Path(log).read_text())
+        with mock.patch.object(orph, "list_processes", return_value=[p]), mock.patch.object(orph.os, "kill") as kill, \
+             mock.patch.object(orph, "identity", side_effect=[p["id"], "another process"]):
+            orph.apply([(p, "x")], wait=0, log=log)
+        self.assertNotIn(mock.call(c.pid, orph.signal.SIGKILL), kill.mock_calls); self.assertIn("not forced", Path(log).read_text())
+
+    def test_a_list_that_cannot_be_used_is_an_error(self):
+        c = self.child(); d = tempfile.mkdtemp(); bad = os.path.join(d, "bad.json")
+        for text in (None, "{", "{}", "[1]", '[{"pid": %d}]' % c.pid, '[{"pid": %d, "id": ""}]' % c.pid):
+            if text is not None: Path(bad).write_text(text)
+            self.assertEqual(self.scan(["--apply", "--list", bad], [c])[0], 2, text); self.assertIsNone(c.poll())
+        self.assertEqual(self.scan(["--list", os.path.join(d, "no", "x.json")], [c])[0], 2)
+
     def test_cli_dry_run_exits_zero(self):
         r = subprocess.run([sys.executable, str(BIN / "orphan-scan")], capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0); self.assertIn("dry run", r.stdout)
@@ -345,6 +467,26 @@ class ExampleConfig(unittest.TestCase):
         self.assertEqual(float(vals["LOAD_GATE_LOAD_FACTOR"]), 1.5)
         self.assertEqual(float(vals["LOAD_GATE_TIMEOUT"]), 3600)
 
+
+
+class ProcessListing(unittest.TestCase):
+    def test_executable_paths_with_spaces(self):
+        table = {"10": "/opt/python projects/bin/server", "11": "/Users/a/My Tools/bin/node"}
+
+        def fake_ps(argv, **kw):
+            fields = argv[-1].rstrip("=").split("=,")
+            rows = []
+            for pid, path in table.items():
+                row = {"uid": "501", "pid": pid, "ppid": "1", "tty": "??", "etime": "02:00:00",
+                       "rss": "2048", "pcpu": "0.0", "comm": path, "command": path + " --serve"}
+                rows.append(" ".join(row[f] for f in fields))
+            return subprocess.CompletedProcess(argv, 0, "\n".join(rows) + "\n", "")
+
+        with mock.patch.object(orph.subprocess, "run", side_effect=fake_ps):
+            procs = {p["pid"]: p for p in orph.list_processes()}
+        self.assertEqual(procs[10]["comm"], "server")
+        self.assertEqual(procs[11]["comm"], "node")
+        self.assertEqual(procs[11]["cmd"], "/Users/a/My Tools/bin/node --serve")
 
 if __name__ == "__main__":
     unittest.main()

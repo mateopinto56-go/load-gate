@@ -5,7 +5,7 @@ English | [Español](README.es.md)
 A global queue for heavy work, so that many automated agents or CI-like jobs sharing one machine do not saturate it. Zero dependencies.
 
 - `bin/load-gate`: run a command inside a named **class** (`browser`, `tests`, `render`, `lighthouse`, or any name). Slots are `flock` files (freed by the kernel if the process dies). Waiters are served fairly: the project holding the fewest slots goes first, then the oldest. A gate on load average and free memory must also be open.
-- `bin/orphan-scan`: lists orphaned processes (parent PID 1, no TTY, old, on an allow-list of names). **Dry run by default**; `--apply` sends SIGTERM, then SIGKILL, and logs it.
+- `bin/orphan-scan`: lists orphaned processes (parent PID 1, no TTY, old, on an allow-list of names). **Dry run by default**; `--apply` sends SIGTERM, then SIGKILL, to the processes in a list you reviewed, and logs it.
 - `plugin/load-gate-plugin.js`: an [OpenCode](https://opencode.ai) plugin that wraps heavy shell commands in `load-gate` automatically.
 
 ## Install
@@ -33,7 +33,19 @@ Tell us what you run today and you get scope and timeline before any work starts
 load-gate run --class tests -- npm test
 load-gate status
 load-gate shim ~/.load-gate-shims && export PATH=~/.load-gate-shims:$PATH
-orphan-scan
+orphan-scan --list orphans.json
+```
+
+`orphan-scan` only lists. Open `orphans.json` and remove the processes you want to keep. Then:
+
+```sh
+orphan-scan --apply --list orphans.json
+```
+
+It only terminates processes in that file that are still the same: same pid, start time and command. If a process has changed, or another one has taken its pid, it is left alone and the output says so. `--apply` on its own no longer works: without `--list` it exits with 2 and ends nothing. In cron or launchd, chain the two commands (there nobody reviews the list):
+
+```sh
+orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"
 ```
 
 `shim` wraps vitest, playwright, lighthouse and chrome-headless-shell. `orphan-scan` only lists. Review that list first: `orphan-scan --apply` makes the list again and terminates the processes on it.
@@ -44,7 +56,7 @@ OpenCode plugin: add `plugin/load-gate-plugin.js` to your OpenCode config. Envir
 
 ## Limits
 
-The classifier of the plugin is a regex over the command text, not a process monitor: commands launched indirectly (scripts, `make`) are not wrapped unless the tool inside is called through a shim. `orphan-scan` relies on `ps`, `lsof` and (macOS) `launchctl`; always review the dry-run list before `--apply`. By default it only considers processes of **your own uid** (`--all-users` lifts that), matches names exactly or with a version suffix (`python3`, `python3.11`) and never by prefix, and on Linux skips processes whose `/proc/PID/cgroup` contains `.service` (managed by systemd).
+The classifier of the plugin is a regex over the command text, not a process monitor: commands launched indirectly (scripts, `make`) are not wrapped unless the tool inside is called through a shim. `orphan-scan` relies on `ps`, `lsof` and (macOS) `launchctl`; always review the list before `--apply`. By default it only considers processes of **your own uid** (`--all-users` lifts that), matches names exactly or with a version suffix (`python3`, `python3.11`) and never by prefix, and on Linux skips processes whose `/proc/PID/cgroup` contains `.service` (managed by systemd).
 
 ## Tests
 
