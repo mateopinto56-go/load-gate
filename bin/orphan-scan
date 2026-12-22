@@ -24,8 +24,13 @@ def parse_etime(s):
     return d * 86400 + p[0] * 3600 + p[1] * 60 + p[2]
 
 
+def output(argv, **kw):
+    """What a program prints. A name or an argument may not be UTF-8: that must not stop the scan or lift a protection."""
+    return subprocess.run(argv, capture_output=True, text=True, errors="replace", **kw).stdout
+
+
 def ps_lines(fields):
-    return subprocess.run(["ps", "-axo", fields], capture_output=True, text=True).stdout.splitlines()
+    return output(["ps", "-axo", fields]).splitlines()
 
 
 def list_processes():
@@ -48,7 +53,7 @@ def list_processes():
 def launchd_pids():
     s = set()
     try:
-        out = subprocess.run(["launchctl", "list"], capture_output=True, text=True, timeout=10).stdout
+        out = output(["launchctl", "list"], timeout=10)
         for line in out.splitlines()[1:]:
             p = line.split("\t")
             if p and p[0].isdigit():
@@ -75,8 +80,7 @@ def name_matches(comm, names):
 
 def cwd_of(pid):
     try:
-        out = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
-                             capture_output=True, text=True, timeout=10).stdout
+        out = output(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], timeout=10)
         for line in out.splitlines():
             if line.startswith("n"):
                 return line[1:]
@@ -88,7 +92,7 @@ def cwd_of(pid):
 def is_service_env(pid):
     """XPC_SERVICE_NAME other than 0 in the environment means launched by launchd."""
     try:
-        out = subprocess.run(["ps", "eww", "-p", str(pid)], capture_output=True, text=True, timeout=10).stdout
+        out = output(["ps", "eww", "-p", str(pid)], timeout=10)
         m = re.search(r"XPC_SERVICE_NAME=(\S+)", out)
         return bool(m and m.group(1) not in ("0", ""))
     except Exception:

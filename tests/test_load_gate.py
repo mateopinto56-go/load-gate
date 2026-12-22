@@ -492,6 +492,22 @@ class Orphans(unittest.TestCase):
             shutil.rmtree(d, ignore_errors=True)
 
 
+class NotUtf8(unittest.TestCase):
+    def test_bytes_that_are_not_utf8_hide_no_process_and_lift_no_protection(self):
+        d = Path(tempfile.mkdtemp())
+        for name, body in (("ps", r"""case "$*" in
+*eww*) printf 'node caf\351.mp4 XPC_SERVICE_NAME=com.example.job\n' ;;
+*pid=,comm=) printf '4242 node\n' ;;
+*) printf '501 4242 1 ?? 05:00:00 1024 0.0 node caf\351.mp4\n' ;;
+esac"""), ("lsof", r"printf 'p4242\nn/srv/docker/caf\351\n'"), ("launchctl", r"printf 'PID\tStatus\tLabel\n77\t0\tcaf\351\n'")):
+            (d / name).write_text("#!/bin/sh\n%s\n" % body); (d / name).chmod(0o755)
+        with mock.patch.dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"]):
+            with self.subTest("listing"): self.assertEqual([p["pid"] for p in orph.list_processes()], [4242])
+            with self.subTest("service"): self.assertTrue(orph.is_service_env(4242))
+            with self.subTest("folder"): self.assertIn("docker", orph.cwd_of(4242))
+            with self.subTest("launchd"): self.assertEqual(orph.launchd_pids(), {77})
+
+
 class ExampleConfig(unittest.TestCase):
     def test_example_loads_in_sh_without_running_anything(self):
         r = subprocess.run(["/bin/sh", "-c", 'set -a; . "$1"; printf %s "$ORPHAN_EXCLUDE"', "sh",
