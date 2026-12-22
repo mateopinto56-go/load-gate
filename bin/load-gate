@@ -41,8 +41,8 @@ def state_dir():
 
 def slots(cls):
     v = os.environ.get("LOAD_GATE_SLOTS_" + re.sub(r"\W", "_", cls).upper())
-    if v and v.isdigit() and int(v) > 0:
-        return int(v)
+    if v and v.isdecimal() and int(v) > 0:
+        return min(int(v), 1000)  # one lock file per slot is opened on every try
     return CLASSES.get(cls, 1)
 
 

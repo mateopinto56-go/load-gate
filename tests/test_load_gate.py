@@ -151,6 +151,11 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.timeout_from_env("inf"), float("inf"))  # wait without a limit, like 0
         self.assertEqual(self.timeout_from_env("90"), 90)
 
+    def test_slot_count_is_a_plain_number_with_a_ceiling(self):
+        for value, n in (("3", 3), ("1000000000", 1000), ("\u00b2", 2), ("0", 2), ("-4", 2), ("abc", 2), ("", 2)):
+            with self.subTest(value), mock.patch.dict(os.environ, {"LOAD_GATE_SLOTS_TESTS": value}):
+                self.assertEqual(lg.slots("tests"), n)
+
     def test_nested_runs_without_a_second_slot(self):
         r = run("run", "--class", "demo", "--no-gate", "--", sys.executable, str(BIN / "load-gate"), "run", "--class", "demo", "--", "echo", "inner")
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("inner", r.stdout)
