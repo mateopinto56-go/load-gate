@@ -339,6 +339,19 @@ class Orphans(unittest.TestCase):
         rc, out = self.scan(["--apply", "--list", lst], [c])
         self.assertEqual(rc, 0, out); self.assertEqual(c.wait(5), -15)
 
+    def test_list_to_a_pipe_works_and_leaves_its_permissions_alone(self):
+        r, w = os.pipe()
+        try:
+            try: os.fchmod(w, 0o640)  # macOS does not allow it on a pipe
+            except OSError: pass
+            before = os.fstat(r).st_mode
+            p = subprocess.run([sys.executable, str(BIN / "orphan-scan"), "--list", "/dev/stdout"], stdout=w, stderr=subprocess.PIPE,
+                               text=True, timeout=60, env=dict(os.environ, ORPHAN_NAMES="no-such-program"))
+            self.assertEqual(p.returncode, 0, p.stderr); self.assertEqual(os.fstat(r).st_mode, before)
+            self.assertTrue(os.read(r, 65536).startswith(b"[]"))
+        finally:
+            os.close(r); os.close(w)
+
     def test_an_empty_list_name_is_an_error(self):  # an unset variable in a script gives an empty one
         c = self.child()
         for argv in (["--apply", "--list", ""], ["--list", ""]):

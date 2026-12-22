@@ -7,7 +7,7 @@ Only processes of YOUR uid (unless --all-users) whose name matches the list exac
 (python3, python3.11), are considered. On Linux, processes whose /proc/PID/cgroup contains ".service" (systemd) are skipped. Service-managed processes
 (launchd on macOS) and excluded ones are never listed.
 """
-import argparse, json, math, os, re, signal, subprocess, sys, time
+import argparse, json, math, os, re, signal, stat, subprocess, sys, time
 
 NAMES = "node,python,chrome-headless-shell,ffmpeg"
 EXCLUDE_DEFAULT = r"docker|colima|lima|postgres|mysql|redis"
@@ -254,7 +254,8 @@ def main(argv=None):
         rows = [{"pid": p["pid"], "id": p["id"], "cwd": p["cwd"], "reason": r} for p, r in items if p["id"]]
         try:  # readable only by you: a command line can hold a password
             with open(a.list, "w", opener=lambda path, flags: os.open(path, flags, 0o600)) as fh:
-                os.fchmod(fh.fileno(), 0o600)  # the file may have existed with other permissions
+                if stat.S_ISREG(os.fstat(fh.fileno()).st_mode):  # not a pipe or a terminal, as in --list /dev/stdout
+                    os.fchmod(fh.fileno(), 0o600)  # the file may have existed with other permissions
                 json.dump(rows, fh, indent=2)
         except OSError as err:
             ap.error("--list %s: %s" % (a.list, err.strerror))
