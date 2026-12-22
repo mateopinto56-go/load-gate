@@ -4,7 +4,7 @@
 Slots are lock files taken with flock (the kernel frees them if the process dies).
 Fairness: every waiter leaves a ticket; only the best ticket (fewest slots in use by
 its project, then the oldest) may try to take a slot. A resource gate (load average and
-free memory) must also be open. Configuration: environment variables, see README.md.
+free memory) must also be open. Configuration: environment variables, see examples/load-gate.example.conf.
 
   load-gate run --class NAME [--timeout S] [--no-gate] -- COMMAND [ARGS...]
   load-gate status
@@ -296,7 +296,7 @@ CLASS_RE = re.compile(r"[\w-]+")
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="load-gate")
+    ap = argparse.ArgumentParser(prog="load-gate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="c", required=True)
     r = sp.add_parser("run")
     r.add_argument("--class", dest="cls", required=True)

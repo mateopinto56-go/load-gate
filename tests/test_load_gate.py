@@ -156,6 +156,10 @@ class Cli(unittest.TestCase):
             with self.subTest(value), mock.patch.dict(os.environ, {"LOAD_GATE_SLOTS_TESTS": value}):
                 self.assertEqual(lg.slots("tests"), n)
 
+    def test_help_says_how_long_it_waits(self):
+        self.assertIn("load-gate run --class NAME", run("--help").stdout)
+        self.assertIn("3600", run("run", "--help").stdout)
+
     def test_nested_runs_without_a_second_slot(self):
         r = run("run", "--class", "demo", "--no-gate", "--", sys.executable, str(BIN / "load-gate"), "run", "--class", "demo", "--", "echo", "inner")
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("inner", r.stdout)
@@ -253,6 +257,10 @@ class Orphans(unittest.TestCase):
 
     def test_bad_age_env_does_not_break_help(self):
         self.assertEqual(self.main_with_env(["--help"], ORPHAN_AGE_MIN="abc"), 0)
+
+    def test_help_names_the_variables_and_the_default_age(self):
+        out = subprocess.run([sys.executable, str(BIN / "orphan-scan"), "--help"], capture_output=True, text=True, timeout=60).stdout
+        self.assertIn("ORPHAN_NAMES", out); self.assertIn("or 30)", " ".join(out.split())); self.assertNotIn("prefix", out)
 
     def test_bad_kill_wait_env_is_a_usage_error(self):
         # mocked so a regression in the validation can never reach real processes

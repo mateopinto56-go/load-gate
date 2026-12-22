@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """orphan-scan: find orphaned processes (parent PID 1, no TTY, old). DRY RUN by default.
 
-Environment: ORPHAN_AGE_MIN (30), ORPHAN_NAMES (comma list of process-name prefixes),
+Environment: ORPHAN_AGE_MIN (30), ORPHAN_NAMES (comma list of process names),
 ORPHAN_EXCLUDE (regex matched against command and cwd), ORPHAN_LOG (TSV), ORPHAN_KILL_WAIT (10).
 Only processes of YOUR uid (unless --all-users) whose name matches the list exactly, or with a version suffix
 (python3, python3.11), are considered. On Linux, processes whose /proc/PID/cgroup contains ".service" (systemd) are skipped. Service-managed processes
@@ -209,13 +209,13 @@ def apply(items, wait=None, log=None):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="orphan-scan")
+    ap = argparse.ArgumentParser(prog="orphan-scan", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--apply", action="store_true", help="SIGTERM (then SIGKILL after the wait) to the processes in --list. "
                     "Needs --list. In cron or launchd: orphan-scan --list FILE && orphan-scan --apply --list FILE")
     ap.add_argument("--list", metavar="FILE", help="dry run: write the list to FILE. With --apply: act only on the processes in FILE "
                     "that are still the same (pid, start time and command). Remove from FILE the ones you want to keep")
     ap.add_argument("--all-users", action="store_true", help="also list processes of other users (default: only your own uid)")
-    ap.add_argument("--age-min", type=int, default=None)
+    ap.add_argument("--age-min", type=int, default=None, help="minimum age in minutes (default: ORPHAN_AGE_MIN or 30)")
     a = ap.parse_args(argv)
     try:
         if a.age_min is None:
