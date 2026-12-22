@@ -337,10 +337,10 @@ class Orphans(unittest.TestCase):
 
     def test_exclusion_that_is_broken_or_matches_everything_is_a_usage_error(self):
         with mock.patch.object(orph, "list_processes", return_value=[]), mock.patch.object(orph, "launchd_pids", return_value=set()):
-            for bad in ("(", "docker|", "|docker", "a||b", "docker|$", ".*", "."):
+            for bad in ("(", "docker|", "|docker", "a||b", "docker|$", ".*", ".", "(docker|)", "(|docker)", "(.*)", "x*"):
                 with self.subTest(bad): self.assertEqual(self.main_with_env([], ORPHAN_AGE_MIN="30", ORPHAN_EXCLUDE=bad), 2)
             for good in ("docker", "", "docker|^$",  # ^$: a process whose folder cannot be read
-                         "^(?!.*myproject)", "^[^/]",  # list only my project; only what was started with a full path
+                         "^(?!.*miproy)", "^[^/]",  # list only my project; only what was started with a full path
                          "[|]", "[||]", r"a\|", "x(a|)", "(a||b)c"):  # a literal |, or an empty option inside a group
                 with self.subTest(good), mock.patch.dict(os.environ, ORPHAN_AGE_MIN="30", ORPHAN_EXCLUDE=good), contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(orph.main([]), 0)
