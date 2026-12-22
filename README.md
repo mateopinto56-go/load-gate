@@ -48,7 +48,7 @@ It only terminates processes in that file that are still the same: same pid, sta
 orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"
 ```
 
-On macOS, earlier versions missed programs with a long path, so the list can be longer now: read it once before you put the chained command in cron.
+Earlier versions missed programs with a long path on macOS, and with a name of more than 15 characters, such as `chrome-headless-shell`, on Linux, so the list can be longer now: read it once before you put the chained command in cron.
 
 `shim` wraps vitest, playwright, lighthouse and chrome-headless-shell.
 

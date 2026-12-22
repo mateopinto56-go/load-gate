@@ -41,10 +41,14 @@ def list_processes():
         p = line.split(None, 7)
         if len(p) < 8 or p[1] not in comms:
             continue
+        comm = full = os.path.basename(comms[p[1]])
+        program = os.path.basename(p[7].split(None, 1)[0])
+        if len(comm) == 15 and program.startswith(comm):  # Linux keeps only 15 characters of the name
+            full = program
         try:
             res.append({"uid": int(p[0]), "pid": int(p[1]), "ppid": int(p[2]), "tty": p[3], "age": parse_etime(p[4]),
                         "rss_mb": int(p[5]) / 1024.0, "cpu": float(p[6].replace(",", ".")),
-                        "comm": os.path.basename(comms[p[1]]), "cmd": p[7]})
+                        "comm": comm, "full": full, "cmd": p[7]})
         except ValueError:
             pass
     return res
@@ -114,7 +118,7 @@ def classify(procs, launchd=frozenset(), age_min=30, names=None, exclude=None,
             continue
         if not all_users and p.get("uid", uid) != uid:
             continue
-        if not name_matches(p["comm"], names):
+        if not name_matches(p["comm"], names) and not name_matches(p.get("full", ""), names):
             continue
         if p["pid"] in launchd or service_fn(p["pid"]) or in_systemd_service(p["pid"]):
             continue

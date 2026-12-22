@@ -508,6 +508,35 @@ esac"""), ("lsof", r"printf 'p4242\nn/srv/docker/caf\351\n'"), ("launchctl", r"p
             with self.subTest("launchd"): self.assertEqual(orph.launchd_pids(), {77})
 
 
+class LongNames(unittest.TestCase):
+    """Linux keeps 15 characters of a name, so chrome-headless-shell is read as chrome-headless."""
+    CHROME = "/opt/chrome-headless-shell --headless"
+    ROWS = {1: ("chrome-headless-shell", CHROME), 2: ("chrome-headless-shell", CHROME + " --user-data-dir=/srv/docker/x"),
+            3: ("chrome-headless-shell", CHROME), 4: ("chrome-headless-shell", CHROME), 5: ("chrome-headless-shell", CHROME), 6: ("chrome-headless-shell", CHROME),
+            7: ("chrome-headless-other", "/opt/chrome-headless-other"), 8: ("python-projects-server", "/opt/python-projects-server"),
+            9: ("postgres-exporter-x", "/opt/postgres-exporter-x node"), 10: ("vim", "vim chrome-headless-shell")}
+
+    def found(self, names=None):
+        def fake_ps(argv, **kw):
+            fields = argv[-1].rstrip("=").split("=,")
+            rows = [dict(uid=str(os.getuid()), pid=str(pid), ppid="1", tty="?", etime="05:00:00", rss="1024", pcpu="0.0", comm=name[:15], command=cmd)
+                    for pid, (name, cmd) in self.ROWS.items()]
+            return subprocess.CompletedProcess(argv, 0, "\n".join(" ".join(r[f] for f in fields) for r in rows) + "\n", "")
+        with mock.patch.object(orph.subprocess, "run", side_effect=fake_ps):
+            procs = orph.list_processes()
+        with mock.patch.object(orph, "in_systemd_service", side_effect=lambda pid: pid == 5):
+            return [p["pid"] for p, _ in orph.classify(procs, launchd={3}, service_fn=lambda pid: pid == 4, names=names,
+                                                       cwd_fn=lambda pid: "/srv/postgres" if pid == 6 else "/work", me=999)]
+
+    def test_a_long_name_is_found_and_every_protection_still_applies(self):
+        with mock.patch.dict(os.environ):
+            for k in ("ORPHAN_NAMES", "ORPHAN_EXCLUDE"): os.environ.pop(k, None)
+            self.assertEqual(self.found(), [1])  # the others: excluded command, launchd, service, systemd, excluded folder, other names
+
+    def test_a_name_written_already_cut_still_works(self):
+        self.assertEqual(self.found(["chrome-headless"]), [1, 7])
+
+
 class ExampleConfig(unittest.TestCase):
     def test_example_loads_in_sh_without_running_anything(self):
         r = subprocess.run(["/bin/sh", "-c", 'set -a; . "$1"; printf %s "$ORPHAN_EXCLUDE"', "sh",

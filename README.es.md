@@ -48,7 +48,7 @@ Solo termina los procesos de ese archivo que siguen siendo los mismos: mismo pid
 orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"
 ```
 
-En macOS, las versiones anteriores no veían los programas con una ruta larga, así que ahora la lista puede ser más larga: léela una vez antes de poner la orden encadenada en cron.
+Las versiones anteriores no veían los programas con una ruta larga en macOS, ni los de nombre de más de 15 caracteres, como `chrome-headless-shell`, en Linux, así que ahora la lista puede ser más larga: léela una vez antes de poner la orden encadenada en cron.
 
 `shim` envuelve vitest, playwright, lighthouse y chrome-headless-shell.
 
