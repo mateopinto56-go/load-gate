@@ -323,10 +323,45 @@ class Orphans(unittest.TestCase):
         self.assertIsNone(unseen.poll(), "ended a process that was not in the reviewed list")
         self.assertIsNone(seen.poll()); self.assertEqual(rc, 2); self.assertIn("--list", out)
 
-    def test_apply_without_a_terminal_still_works_and_warns(self):
+    def test_apply_without_a_list_never_ends_anything(self):
+        for terminal in (True, False):
+            c = self.child()
+            rc, out = self.scan(["--apply"], [c], terminal=terminal)
+            time.sleep(0.2)
+            self.assertIsNone(c.poll(), "ended a process that was not in a list")
+            self.assertEqual(rc, 2, out); self.assertIn("--list", out)
+
+    def test_apply_right_after_the_list_works_without_a_terminal(self):
+        c = self.child(); lst = os.path.join(tempfile.mkdtemp(), "orphans.json")
+        Path(lst).write_text("old"); os.chmod(lst, 0o644)
+        self.assertEqual(self.scan(["--list", lst], [c])[0], 0)
+        self.assertEqual(os.stat(lst).st_mode & 0o777, 0o600)
+        rc, out = self.scan(["--apply", "--list", lst], [c])
+        self.assertEqual(rc, 0, out); self.assertEqual(c.wait(5), -15)
+
+    def test_an_empty_list_name_is_an_error(self):  # an unset variable in a script gives an empty one
         c = self.child()
-        rc, out = self.scan(["--apply"], [c])
-        self.assertEqual(rc, 0, out); self.assertEqual(c.wait(5), -15); self.assertIn("no reviewed list", out)
+        for argv in (["--apply", "--list", ""], ["--list", ""]):
+            rc, out = self.scan(argv, [c]); time.sleep(0.2)
+            self.assertIsNone(c.poll(), "ended a process that was not in a list"); self.assertEqual(rc, 2, out)
+
+    def test_a_list_does_not_survive_a_change_of_parent(self):
+        c = self.child(); lst = os.path.join(tempfile.mkdtemp(), "orphans.json")
+        self.assertEqual(self.scan(["--list", lst], [c])[0], 0)
+        rows = json.loads(Path(lst).read_text())
+        rows[0]["id"] = rows[0]["id"].replace(" %d " % os.getpid(), " 1 ", 1); Path(lst).write_text(json.dumps(rows))
+        rc, out = self.scan(["--apply", "--list", lst], [c]); time.sleep(0.2)
+        self.assertEqual(rc, 0); self.assertIsNone(c.poll()); self.assertIn("skipped %d" % c.pid, out); self.assertIn("--age-min", out)
+
+    def test_name_is_not_cut_when_the_path_is_long(self):
+        path = "/Volumes/A-Long-Disk-Name/tools/bin/node"
+        def fake_ps(argv, **kw):  # macOS cuts comm to 16 characters unless it is the last column
+            fields = argv[-1].rstrip("=").split("=,")
+            row = {"uid": "501", "pid": "10", "ppid": "1", "tty": "??", "etime": "02:00:00", "rss": "2048", "pcpu": "0.0",
+                   "comm": path if fields[-1] == "comm" else path[:16], "command": path + " --serve"}
+            return subprocess.CompletedProcess(argv, 0, " ".join(row[f] for f in fields) + "\n", "")
+        with mock.patch.object(orph.subprocess, "run", side_effect=fake_ps):
+            self.assertEqual([p["comm"] for p in orph.list_processes()], ["node"])
 
     def test_apply_with_a_list_only_ends_the_same_processes(self):
         seen, unseen, removed, reused = (self.child() for _ in range(4))

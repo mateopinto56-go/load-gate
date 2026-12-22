@@ -42,7 +42,11 @@ orphan-scan --list orphans.json
 orphan-scan --apply --list orphans.json
 ```
 
-It only terminates processes in that file that are still the same: same pid, start time and command. If a process has changed, or another one has taken its pid, it is left alone and the output says so. In a terminal, `--apply` without `--list` exits with 2. Without a terminal (cron, launchd) it still works as before: it acts on whatever it finds at that moment, which nobody has reviewed, and prints a warning.
+It only terminates processes in that file that are still the same: same pid, start time and command. If a process has changed, or another one has taken its pid, it is left alone and the output says so. `--apply` on its own no longer works: without `--list` it exits with 2 and ends nothing. In cron or launchd, chain the two commands (there nobody reviews the list):
+
+```sh
+orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"
+```
 
 Exit codes: the command's own; `75` if the wait for a slot timed out; `127` if it could not be started. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
 

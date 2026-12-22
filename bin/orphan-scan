@@ -211,7 +211,7 @@ def apply(items, wait=None, log=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="orphan-scan")
     ap.add_argument("--apply", action="store_true", help="SIGTERM (then SIGKILL after the wait) to the processes in --list. "
-                    "In a terminal --list is required; without a terminal (cron, launchd) and without --list, it acts on whatever it finds now")
+                    "Needs --list. In cron or launchd: orphan-scan --list FILE && orphan-scan --apply --list FILE")
     ap.add_argument("--list", metavar="FILE", help="dry run: write the list to FILE. With --apply: act only on the processes in FILE "
                     "that are still the same (pid, start time and command). Remove from FILE the ones you want to keep")
     ap.add_argument("--all-users", action="store_true", help="also list processes of other users (default: only your own uid)")
@@ -233,15 +233,13 @@ def main(argv=None):
         except ValueError:
             ap.error("ORPHAN_KILL_WAIT must be a finite number of seconds, 0 or more")
     reviewed = None
-    if a.apply and a.list:
+    if a.apply:
+        if a.list is None:
+            ap.error("--apply needs a list: run orphan-scan --list FILE, check FILE, then orphan-scan --apply --list FILE")
         try:
             reviewed = read_list(a.list)
         except (OSError, ValueError) as err:
             ap.error("--list %s: %s" % (a.list, err))
-    elif a.apply:
-        if sys.stdin and sys.stdin.isatty():
-            ap.error("--apply needs a reviewed list: run orphan-scan --list FILE, check FILE, then orphan-scan --apply --list FILE")
-        print("orphan-scan: warning: no reviewed list (--list FILE), acting on every process found now", file=sys.stderr)
     items = classify(list_processes(), launchd_pids(), age_min=a.age_min, all_users=a.all_users)
     for p, _ in items:
         p["id"] = identity(p["pid"])
@@ -249,13 +247,14 @@ def main(argv=None):
         found = len(items)
         items = [(p, r) for p, r in items if p["id"] and reviewed.get(p["pid"]) == p["id"]]
         for pid in sorted(set(reviewed) - {p["pid"] for p, _ in items}):
-            print("skipped %d: gone, changed or no longer an orphan since the list was written" % pid)
+            print("skipped %d: gone, changed or no longer an orphan since the list was written, or left out by --age-min, --all-users or ORPHAN_* settings" % pid)
         if found > len(items):
             print("left alone: %d found now but not in the list as they are" % (found - len(items)))
-    elif a.list:
+    elif a.list is not None:
         rows = [{"pid": p["pid"], "id": p["id"], "cwd": p["cwd"], "reason": r} for p, r in items if p["id"]]
         try:  # readable only by you: a command line can hold a password
             with open(a.list, "w", opener=lambda path, flags: os.open(path, flags, 0o600)) as fh:
+                os.fchmod(fh.fileno(), 0o600)  # the file may have existed with other permissions
                 json.dump(rows, fh, indent=2)
         except OSError as err:
             ap.error("--list %s: %s" % (a.list, err.strerror))
