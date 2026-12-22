@@ -236,8 +236,10 @@ def main(argv=None):
     except ValueError:
         ap.error("ORPHAN_AGE_MIN must be a whole number of minutes, 0 or more")
     try:
-        if re.search(os.environ.get("ORPHAN_EXCLUDE") or EXCLUDE_DEFAULT, "\0"):  # no command line can hold this character
-            ap.error("ORPHAN_EXCLUDE matches everything, so nothing would be listed (is there a | at the start or the end?)")
+        excl = os.environ.get("ORPHAN_EXCLUDE") or EXCLUDE_DEFAULT
+        # matching \0, which no command line can hold, is not enough: "^(?!.*myproject)" does too, and it is a useful filter
+        if re.search(excl, "\0") and re.search(r"(?:^|(?<!\\)\|)[.*+?^$]*(?:\||$)", excl):
+            ap.error("ORPHAN_EXCLUDE has an alternative that matches everything: empty, as in 'docker|', or only wildcards, as in '.*'")
     except re.error as err:
         ap.error("ORPHAN_EXCLUDE is not a valid regular expression: %s" % err)
     wait = None  # only --apply uses it; the dry-run listing must not depend on it
