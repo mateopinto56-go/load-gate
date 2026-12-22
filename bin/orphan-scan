@@ -7,7 +7,7 @@ Only processes of YOUR uid (unless --all-users) whose name matches the list exac
 (python3, python3.11), are considered. On Linux, processes whose /proc/PID/cgroup contains ".service" (systemd) are skipped. Service-managed processes
 (launchd on macOS) and excluded ones are never listed.
 """
-import argparse, math, os, re, signal, subprocess, sys, time
+import argparse, json, math, os, re, signal, subprocess, sys, time
 
 NAMES = "node,python,chrome-headless-shell,ffmpeg"
 EXCLUDE_DEFAULT = r"docker|colima|lima|postgres|mysql|redis"
@@ -137,6 +137,31 @@ def _alive(pid):
     return bool(st) and not st.startswith("Z")
 
 
+def identity(pid):
+    """Start time, parent and command of a process, to tell it from a later one with the same pid.
+    "" if it is gone or has already finished."""
+    start, fields = "", "stat=,ppid=,lstart=,command="
+    try:
+        with open("/proc/%d/stat" % pid) as fh:  # Linux: exact ticks; lstart can move by a second there
+            start, fields = fh.read().rsplit(")", 1)[1].split()[19], "stat=,ppid=,command="
+    except OSError:
+        pass
+    # fixed language and time zone: the list may be written in a terminal and read by another program
+    out = subprocess.run(["ps", "-ww", "-o", fields, "-p", str(pid)], capture_output=True, text=True, errors="replace",
+                         env=dict(os.environ, LC_ALL="C", TZ="UTC")).stdout.split()
+    return " ".join([start] + out[1:]).strip() if out and not out[0].startswith("Z") else ""
+
+
+def read_list(name):
+    """{pid: identity} from a reviewed list."""
+    with open(name) as fh:
+        rows = json.load(fh)
+    if not isinstance(rows, list) or not all(isinstance(r, dict) and isinstance(r.get("pid"), int)
+                                             and isinstance(r.get("id"), str) and r["id"] for r in rows):
+        raise ValueError("not a list written by orphan-scan --list")
+    return {r["pid"]: r["id"] for r in rows}
+
+
 def apply(items, wait=None, log=None):
     if wait is None:
         try:
@@ -155,7 +180,8 @@ def apply(items, wait=None, log=None):
         for p, _ in items:
             v = current.get(p["pid"])
             base = (time.strftime("%F %T"), p["pid"], p["cmd"][:150].replace("\t", " "), p["age"], p["rss_mb"], p["cpu"])
-            if not v or v["cmd"] != p["cmd"] or v["ppid"] != 1:
+            if not v or v["cmd"] != p["cmd"] or v["ppid"] != 1 \
+                    or not p.get("id") or identity(p["pid"]) != p["id"]:
                 f.write("%s\t%d\t%s\t%d\t%.0f\t%.1f\t-\tskipped (changed or gone)\n" % base)
                 continue
             sig, res = "SIGTERM", "terminated"
@@ -165,8 +191,11 @@ def apply(items, wait=None, log=None):
                 while time.time() - t < wait and _alive(p["pid"]):
                     time.sleep(0.5)
                 if _alive(p["pid"]):
-                    os.kill(p["pid"], signal.SIGKILL)
-                    sig, res = "SIGTERM+SIGKILL", "forced"
+                    if identity(p["pid"]) == p["id"]:
+                        os.kill(p["pid"], signal.SIGKILL)
+                        sig, res = "SIGTERM+SIGKILL", "forced"
+                    else:
+                        res = "not forced (changed after SIGTERM)"
             except ProcessLookupError:
                 pass
             except PermissionError:
@@ -177,7 +206,10 @@ def apply(items, wait=None, log=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="orphan-scan")
-    ap.add_argument("--apply", action="store_true", help="SIGTERM (then SIGKILL after the wait) to the listed processes")
+    ap.add_argument("--apply", action="store_true", help="SIGTERM (then SIGKILL after the wait) to the processes in --list. "
+                    "In a terminal --list is required; without a terminal (cron, launchd) and without --list, it acts on whatever it finds now")
+    ap.add_argument("--list", metavar="FILE", help="dry run: write the list to FILE. With --apply: act only on the processes in FILE "
+                    "that are still the same (pid, start time and command). Remove from FILE the ones you want to keep")
     ap.add_argument("--all-users", action="store_true", help="also list processes of other users (default: only your own uid)")
     ap.add_argument("--age-min", type=int, default=None)
     a = ap.parse_args(argv)
@@ -196,7 +228,33 @@ def main(argv=None):
                 raise ValueError
         except ValueError:
             ap.error("ORPHAN_KILL_WAIT must be a finite number of seconds, 0 or more")
+    reviewed = None
+    if a.apply and a.list:
+        try:
+            reviewed = read_list(a.list)
+        except (OSError, ValueError) as err:
+            ap.error("--list %s: %s" % (a.list, err))
+    elif a.apply:
+        if sys.stdin and sys.stdin.isatty():
+            ap.error("--apply needs a reviewed list: run orphan-scan --list FILE, check FILE, then orphan-scan --apply --list FILE")
+        print("orphan-scan: warning: no reviewed list (--list FILE), acting on every process found now", file=sys.stderr)
     items = classify(list_processes(), launchd_pids(), age_min=a.age_min, all_users=a.all_users)
+    for p, _ in items:
+        p["id"] = identity(p["pid"])
+    if reviewed is not None:
+        found = len(items)
+        items = [(p, r) for p, r in items if p["id"] and reviewed.get(p["pid"]) == p["id"]]
+        for pid in sorted(set(reviewed) - {p["pid"] for p, _ in items}):
+            print("skipped %d: gone, changed or no longer an orphan since the list was written" % pid)
+        if found > len(items):
+            print("left alone: %d found now but not in the list as they are" % (found - len(items)))
+    elif a.list:
+        rows = [{"pid": p["pid"], "id": p["id"], "cwd": p["cwd"], "reason": r} for p, r in items if p["id"]]
+        try:  # readable only by you: a command line can hold a password
+            with open(a.list, "w", opener=lambda path, flags: os.open(path, flags, 0o600)) as fh:
+                json.dump(rows, fh, indent=2)
+        except OSError as err:
+            ap.error("--list %s: %s" % (a.list, err.strerror))
     print("%-7s %-9s %7s %6s  %s" % ("PID", "AGE", "RAM_MB", "CPU%", "COMMAND / REASON"))
     for p, r in sorted(items, key=lambda x: -x[0]["rss_mb"]):
         print("%-7d %-9s %7.0f %6.1f  %s\n%s-> %s [cwd=%s]" % (

@@ -296,6 +296,79 @@ class Orphans(unittest.TestCase):
         self.assertEqual(orph.parse_etime("1-02:03:04"), 86400 + 7384)
         self.assertEqual(orph.parse_etime("05:10"), 310)
 
+    def scan(self, argv, children, terminal=False):
+        """Run main() seeing only processes started by the test; returns (exit code, output)."""
+        procs = [{**self.P, "pid": c.pid, "cmd": "node child-%d" % c.pid} for c in children]
+        out, env = io.StringIO(), {"ORPHAN_LOG": os.path.join(tempfile.mkdtemp(), "l.tsv"), "ORPHAN_KILL_WAIT": "2", "ORPHAN_AGE_MIN": "30"}
+        with mock.patch.object(orph, "list_processes", return_value=procs), \
+             mock.patch.object(orph, "launchd_pids", return_value=set()), \
+             mock.patch.object(orph, "in_systemd_service", return_value=False), \
+             mock.patch.object(orph.sys, "stdin", mock.Mock(isatty=lambda: terminal)), \
+             mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                rc = orph.main(argv)
+            except SystemExit as e:
+                rc = e.code
+        return rc, out.getvalue()
+
+    def child(self):
+        c = subprocess.Popen(["sleep", "120"], env={"PATH": os.environ["PATH"]})
+        self.addCleanup(c.wait); self.addCleanup(c.kill)
+        return c
+
+    def test_apply_in_a_terminal_does_not_end_what_nobody_reviewed(self):
+        seen, unseen = self.child(), self.child()
+        self.assertEqual(self.scan([], [seen], terminal=True)[0], 0)
+        rc, out = self.scan(["--apply"], [seen, unseen], terminal=True)
+        self.assertIsNone(unseen.poll(), "ended a process that was not in the reviewed list")
+        self.assertIsNone(seen.poll()); self.assertEqual(rc, 2); self.assertIn("--list", out)
+
+    def test_apply_without_a_terminal_still_works_and_warns(self):
+        c = self.child()
+        rc, out = self.scan(["--apply"], [c])
+        self.assertEqual(rc, 0, out); self.assertEqual(c.wait(5), -15); self.assertIn("no reviewed list", out)
+
+    def test_apply_with_a_list_only_ends_the_same_processes(self):
+        seen, unseen, removed, reused = (self.child() for _ in range(4))
+        lst = os.path.join(tempfile.mkdtemp(), "orphans.json")
+        rc, out = self.scan(["--list", lst], [seen, removed, reused], terminal=True)
+        self.assertEqual(rc, 0, out)
+        rows = [r for r in json.loads(Path(lst).read_text()) if r["pid"] != removed.pid]
+        for r in rows:
+            if r["pid"] == reused.pid: r["id"] = "an earlier start " + r["id"]
+        Path(lst).write_text(json.dumps(rows))
+        rc, out = self.scan(["--apply", "--list", lst], [seen, unseen, removed, reused], terminal=True)
+        self.assertEqual(rc, 0, out); self.assertEqual(seen.wait(5), -15)
+        for c in (unseen, removed, reused): self.assertIsNone(c.poll(), out)
+        self.assertIn("skipped %d" % reused.pid, out)
+
+    def test_identity_tells_two_runs_of_the_same_command_apart(self):
+        a = self.child(); first = orph.identity(a.pid)
+        self.assertEqual(orph.identity(a.pid), first); self.assertIn("sleep 120", first)
+        time.sleep(1.1)  # ps on macOS gives the start time in seconds
+        self.assertNotEqual(orph.identity(self.child().pid), first)
+        a.kill(); limit = time.time() + 5
+        while orph.identity(a.pid) and time.time() < limit: time.sleep(0.05)  # finished, but not collected: a zombie
+        self.assertEqual(orph.identity(a.pid), "")
+
+    def test_apply_checks_again_right_before_each_signal(self):
+        c = self.child(); p = {**self.P, "pid": c.pid, "id": orph.identity(c.pid)}
+        log = os.path.join(tempfile.mkdtemp(), "l.tsv")
+        with mock.patch.object(orph, "list_processes", return_value=[p]), mock.patch.object(orph, "identity", return_value="another process"):
+            orph.apply([(p, "x")], wait=0, log=log)
+        self.assertIsNone(c.poll()); self.assertIn("skipped", Path(log).read_text())
+        with mock.patch.object(orph, "list_processes", return_value=[p]), mock.patch.object(orph.os, "kill") as kill, \
+             mock.patch.object(orph, "identity", side_effect=[p["id"], "another process"]):
+            orph.apply([(p, "x")], wait=0, log=log)
+        self.assertNotIn(mock.call(c.pid, orph.signal.SIGKILL), kill.mock_calls); self.assertIn("not forced", Path(log).read_text())
+
+    def test_a_list_that_cannot_be_used_is_an_error(self):
+        c = self.child(); d = tempfile.mkdtemp(); bad = os.path.join(d, "bad.json")
+        for text in (None, "{", "{}", "[1]", '[{"pid": %d}]' % c.pid, '[{"pid": %d, "id": ""}]' % c.pid):
+            if text is not None: Path(bad).write_text(text)
+            self.assertEqual(self.scan(["--apply", "--list", bad], [c])[0], 2, text); self.assertIsNone(c.poll())
+        self.assertEqual(self.scan(["--list", os.path.join(d, "no", "x.json")], [c])[0], 2)
+
     def test_cli_dry_run_exits_zero(self):
         r = subprocess.run([sys.executable, str(BIN / "orphan-scan")], capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0); self.assertIn("dry run", r.stdout)
