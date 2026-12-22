@@ -10,7 +10,7 @@ free memory) must also be open. Configuration: environment variables, see README
   load-gate status
   load-gate shim DIR      create wrapper scripts for common heavy tools
 """
-import argparse, fcntl, json, os, random, re, signal, subprocess, sys, time
+import argparse, fcntl, json, math, os, random, re, signal, subprocess, sys, time
 
 CLASSES = {"browser": 2, "tests": 2, "render": 1, "lighthouse": 1}
 SHIMS = {"chrome-headless-shell": "browser", "playwright": "tests", "vitest": "tests", "lighthouse": "lighthouse"}
@@ -19,9 +19,10 @@ EX_TIMEOUT = 75
 
 def env_f(name, default):
     try:
-        return float(os.environ.get(name, default))
+        v = float(os.environ.get(name, default))
     except ValueError:
         return float(default)
+    return v if math.isfinite(v) else float(default)  # nan compares false with everything: the gate would never close
 
 
 def state_dir():

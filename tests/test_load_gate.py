@@ -26,6 +26,13 @@ class Gate(unittest.TestCase):
     def test_open_when_resources_ok(self):
         self.assertIsNone(lg.gate(min_free=20, load_factor=2, free=50, load=1, ncpu=4))
 
+    def test_non_finite_thresholds_use_the_default(self):
+        for bad in ("nan", "inf", "-inf"):
+            with mock.patch.dict(os.environ, {"LOAD_GATE_LOAD_FACTOR": bad, "LOAD_GATE_MIN_FREE": bad}):
+                self.assertIn("load", lg.gate(free=50, load=9999, ncpu=4) or "open")
+                self.assertIn("free memory", lg.gate(free=1, load=0, ncpu=4) or "open")
+                self.assertIsNone(lg.gate(free=50, load=0, ncpu=4))
+
     def test_closed_by_load(self):
         self.assertIn("load", lg.gate(min_free=20, load_factor=1, free=50, load=9, ncpu=4))
 
