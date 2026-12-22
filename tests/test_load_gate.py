@@ -419,5 +419,25 @@ class ExampleConfig(unittest.TestCase):
         self.assertEqual(float(vals["LOAD_GATE_TIMEOUT"]), 3600)
 
 
+
+class ProcessListing(unittest.TestCase):
+    def test_executable_paths_with_spaces(self):
+        table = {"10": "/opt/python projects/bin/server", "11": "/Users/a/My Tools/bin/node"}
+
+        def fake_ps(argv, **kw):
+            fields = argv[-1].rstrip("=").split("=,")
+            rows = []
+            for pid, path in table.items():
+                row = {"uid": "501", "pid": pid, "ppid": "1", "tty": "??", "etime": "02:00:00",
+                       "rss": "2048", "pcpu": "0.0", "comm": path, "command": path + " --serve"}
+                rows.append(" ".join(row[f] for f in fields))
+            return subprocess.CompletedProcess(argv, 0, "\n".join(rows) + "\n", "")
+
+        with mock.patch.object(orph.subprocess, "run", side_effect=fake_ps):
+            procs = {p["pid"]: p for p in orph.list_processes()}
+        self.assertEqual(procs[10]["comm"], "server")
+        self.assertEqual(procs[11]["comm"], "node")
+        self.assertEqual(procs[11]["cmd"], "/Users/a/My Tools/bin/node --serve")
+
 if __name__ == "__main__":
     unittest.main()
