@@ -255,6 +255,20 @@ class Orphans(unittest.TestCase):
         self.assertEqual(self.main_with_env([], ORPHAN_AGE_MIN="abc"), 2)
         self.assertEqual(self.main_with_env([], ORPHAN_AGE_MIN="-5"), 2)
 
+    def test_empty_names_or_exclusions_mean_the_default(self):
+        with mock.patch.dict(os.environ, ORPHAN_NAMES="", ORPHAN_EXCLUDE=""):
+            self.assertEqual(len(self.classify(self.P)), 1)
+            self.assertEqual(self.classify({**self.P, "cmd": "node docker-proxy"}), [])
+            self.assertEqual(self.classify({**self.P, "comm": "vim"}), [])
+
+    def test_exclusion_that_is_broken_or_matches_everything_is_a_usage_error(self):
+        with mock.patch.object(orph, "list_processes", return_value=[]), mock.patch.object(orph, "launchd_pids", return_value=set()):
+            for bad in ("(", "docker|", "|docker", ".*", "."):
+                with self.subTest(bad): self.assertEqual(self.main_with_env([], ORPHAN_AGE_MIN="30", ORPHAN_EXCLUDE=bad), 2)
+            for good in ("docker", "", "docker|^$"):  # ^$: a process whose folder cannot be read
+                with self.subTest(good), mock.patch.dict(os.environ, ORPHAN_AGE_MIN="30", ORPHAN_EXCLUDE=good), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(orph.main([]), 0)
+
     def test_bad_age_env_does_not_break_help(self):
         self.assertEqual(self.main_with_env(["--help"], ORPHAN_AGE_MIN="abc"), 0)
 

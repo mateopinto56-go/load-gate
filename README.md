@@ -58,7 +58,7 @@ OpenCode plugin: add `plugin/load-gate-plugin.js` to your OpenCode config. Envir
 
 ## Limits
 
-The classifier of the plugin is a regex over the command text, not a process monitor: commands launched indirectly (scripts, `make`) are not wrapped unless the tool inside is called through a shim. `orphan-scan` relies on `ps`, `lsof` and (macOS) `launchctl`; always review the list before `--apply`. By default it only considers processes of **your own uid** (`--all-users` lifts that), matches names exactly or with a version suffix (`python3`, `python3.11`) and never by prefix, and on Linux skips processes whose `/proc/PID/cgroup` contains `.service` (managed by systemd).
+The classifier of the plugin is a regex over the command text, not a process monitor: commands launched indirectly (scripts, `make`) are not wrapped unless the tool inside is called through a shim. `orphan-scan` relies on `ps`, `lsof` and (macOS) `launchctl`; always review the list before `--apply`. By default it only considers processes of **your own uid** (`--all-users` lifts that), matches names exactly or with a version suffix (`python3`, `python3.11`) and never by prefix, takes an empty `ORPHAN_NAMES` or `ORPHAN_EXCLUDE` as the default, and on Linux skips processes whose `/proc/PID/cgroup` contains `.service` (managed by systemd).
 
 ## Tests
 
