@@ -52,7 +52,7 @@ En macOS, las versiones anteriores no veían los programas con una ruta larga, a
 
 `shim` envuelve vitest, playwright, lighthouse y chrome-headless-shell.
 
-Códigos de salida: el del propio comando; `75` si se agotó la espera de una plaza; `127` si no se pudo arrancar. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
+Códigos de salida: el del propio comando; `75` si se agotó la espera de una plaza (una hora por defecto; se cambia con `--timeout SEGUNDOS` o `LOAD_GATE_TIMEOUT`, y `0` espera sin límite); `127` si no se pudo arrancar. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
 
 Plugin de OpenCode: añade `plugin/load-gate-plugin.js` a tu configuración. Variables: `LOAD_GATE_BIN` (ruta del ejecutable), `LOAD_GATE_OFF` (desactiva plugin y shims cuando el valor es `1`/`true`/`yes`/`on`, sin distinguir mayúsculas; `0` o vacío mantienen el gate activo), `LOAD_GATE_EXCLUDE_DIRS` (prefijos separados por dos puntos que nunca se envuelven).
 

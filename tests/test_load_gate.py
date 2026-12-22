@@ -132,6 +132,25 @@ class Cli(unittest.TestCase):
         finally:
             holder.terminate(); holder.wait()
 
+    def test_nan_timeout_is_a_usage_error_and_nothing_runs(self):
+        marker = os.path.join(tempfile.mkdtemp(), "ran")
+        r = run("run", "--class", "demo", "--no-gate", "--timeout", "nan", "--", "touch", marker)
+        self.assertEqual(r.returncode, 2, r.stderr); self.assertIn("number of seconds", r.stderr)
+        self.assertFalse(os.path.exists(marker))
+
+    def timeout_from_env(self, value):
+        with mock.patch.dict(os.environ, {"LOAD_GATE_TIMEOUT": value}), mock.patch.object(lg, "acquire", return_value=(None, 0)) as acq, \
+             contextlib.redirect_stderr(io.StringIO()):
+            os.environ.pop("LOAD_GATE_ACTIVE", None)
+            self.assertEqual(lg.main(["run", "--class", "demo", "--", "true"]), 75)
+        return acq.call_args[0][3]
+
+    def test_timeout_from_the_environment(self):
+        self.assertEqual(self.timeout_from_env("nan"), 3600)
+        self.assertEqual(self.timeout_from_env("abc"), 3600)
+        self.assertEqual(self.timeout_from_env("inf"), float("inf"))  # wait without a limit, like 0
+        self.assertEqual(self.timeout_from_env("90"), 90)
+
     def test_nested_runs_without_a_second_slot(self):
         r = run("run", "--class", "demo", "--no-gate", "--", sys.executable, str(BIN / "load-gate"), "run", "--class", "demo", "--", "echo", "inner")
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("inner", r.stdout)

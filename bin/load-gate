@@ -17,12 +17,19 @@ SHIMS = {"chrome-headless-shell": "browser", "playwright": "tests", "vitest": "t
 EX_TIMEOUT = 75
 
 
-def env_f(name, default):
+def env_f(name, default, allow_inf=False):
     try:
         v = float(os.environ.get(name, default))
     except ValueError:
         return float(default)
-    return v if math.isfinite(v) else float(default)  # nan compares false with everything: the gate would never close
+    return v if math.isfinite(v) or (allow_inf and v == math.inf) else float(default)  # nan compares false with everything: the gate would never close
+
+
+def seconds(text):
+    v = float(text)
+    if math.isnan(v):  # it would wait for ever
+        raise argparse.ArgumentTypeError("must be a number of seconds, or 0 to wait without a limit (got %s)" % text)
+    return v
 
 
 def state_dir():
@@ -216,7 +223,7 @@ def cmd_run(a):
         except OSError as e:
             print("[load-gate] could not run: %s" % e, file=sys.stderr)
             return 127
-    timeout = a.timeout if a.timeout is not None else env_f("LOAD_GATE_TIMEOUT", 3600)
+    timeout = a.timeout if a.timeout is not None else env_f("LOAD_GATE_TIMEOUT", 3600, allow_inf=True)
     try:
         fd, waited = acquire(a.cls, project(), " ".join(cmd)[:200], timeout, not a.no_gate)
     except KeyboardInterrupt:  # Ctrl-C while queued: leave quietly, the ticket is removed by acquire()
@@ -293,7 +300,8 @@ def main(argv=None):
     sp = ap.add_subparsers(dest="c", required=True)
     r = sp.add_parser("run")
     r.add_argument("--class", dest="cls", required=True)
-    r.add_argument("--timeout", type=float)
+    r.add_argument("--timeout", type=seconds, help="seconds to wait for a slot, not a limit for the command; "
+                   "0 waits without a limit (default: LOAD_GATE_TIMEOUT or 3600)")
     r.add_argument("--no-gate", action="store_true", help="skip the load and memory check, keep the queue")
     r.add_argument("command", nargs=argparse.REMAINDER)
     sp.add_parser("status")
