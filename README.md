@@ -42,7 +42,7 @@ orphan-scan --list orphans.json
 orphan-scan --apply --list orphans.json
 ```
 
-It only terminates processes in that file that are still the same: same pid, start time and command. If a process has changed, or another one has taken its pid, it is left alone and the output says so. `--apply` on its own no longer works: without `--list` it exits with 2 and ends nothing. In cron or launchd, chain the two commands (there nobody reviews the list):
+It only terminates processes in that file that are still the same: same pid, start time and command. If a process has changed, or another one has taken its pid, it is left alone and the output says so. If you have no permission to end one, it says which and exits with 1. `--apply` on its own no longer works: without `--list` it exits with 2 and ends nothing. In cron or launchd, chain the two commands (there nobody reviews the list):
 
 ```sh
 orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"

@@ -444,6 +444,13 @@ class Orphans(unittest.TestCase):
         for c in (unseen, removed, reused): self.assertIsNone(c.poll(), out)
         self.assertIn("skipped %d" % reused.pid, out)
 
+    def test_apply_without_permission_is_reported_and_exits_1(self):
+        c = self.child(); lst = os.path.join(tempfile.mkdtemp(), "orphans.json")
+        self.assertEqual(self.scan(["--list", lst], [c])[0], 0)
+        with mock.patch.object(orph.os, "kill", side_effect=PermissionError):  # no signal reaches any process
+            rc, out = self.scan(["--apply", "--list", lst], [c])
+        self.assertEqual(rc, 1, out); self.assertIn("not ended, no permission: %d" % c.pid, out)
+
     def test_identity_tells_two_runs_of_the_same_command_apart(self):
         a = self.child(); first = orph.identity(a.pid)
         self.assertEqual(orph.identity(a.pid), first); self.assertIn("sleep 120", first)

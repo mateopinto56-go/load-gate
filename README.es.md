@@ -42,7 +42,7 @@ orphan-scan --list orphans.json
 orphan-scan --apply --list orphans.json
 ```
 
-Solo termina los procesos de ese archivo que siguen siendo los mismos: mismo pid, hora de inicio y comando. Si un proceso cambió, u otro ocupa ahora su pid, no lo toca y lo dice. `--apply` a secas ya no funciona: sin `--list` sale con 2 y no termina nada. En cron o launchd, encadena las dos órdenes (ahí nadie revisa la lista):
+Solo termina los procesos de ese archivo que siguen siendo los mismos: mismo pid, hora de inicio y comando. Si un proceso cambió, u otro ocupa ahora su pid, no lo toca y lo dice. Si no tienes permiso para terminar alguno, dice cuál y sale con 1. `--apply` a secas ya no funciona: sin `--list` sale con 2 y no termina nada. En cron o launchd, encadena las dos órdenes (ahí nadie revisa la lista):
 
 ```sh
 orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"
