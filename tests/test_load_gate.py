@@ -332,6 +332,12 @@ class Orphans(unittest.TestCase):
 
 
 class ExampleConfig(unittest.TestCase):
+    def test_example_loads_in_sh_without_running_anything(self):
+        r = subprocess.run(["/bin/sh", "-c", 'set -a; . "$1"; printf %s "$ORPHAN_EXCLUDE"', "sh",
+                            str(BIN.parent / "examples" / "load-gate.example.conf")],
+                           capture_output=True, text=True, env={"HOME": "/nonexistent", "PATH": "/nonexistent"}, timeout=10)
+        self.assertEqual((r.stdout, r.stderr), (orph.EXCLUDE_DEFAULT, ""))
+
     def test_example_values_match_code_defaults(self):
         text = (BIN.parent / "examples" / "load-gate.example.conf").read_text()
         vals = {}
