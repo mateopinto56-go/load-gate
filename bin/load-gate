@@ -2,7 +2,7 @@
 """load-gate: a global queue for heavy work (browsers, test runners, renders, audits).
 
 Slots are lock files taken with flock (the kernel frees them if the process dies).
-Fairness: every waiter leaves a ticket; only the best ticket (fewest slots in use by
+Fairness: every waiter leaves a ticket, locked while it waits; only the best ticket (fewest slots in use by
 its project, then the oldest) may try to take a slot. A resource gate (load average and
 free memory) must also be open. Configuration: environment variables, see examples/load-gate.example.conf.
 
@@ -59,16 +59,6 @@ def project():
     return os.path.basename(d) or "root"
 
 
-def alive(pid):
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-
-
 def mem_free_pct():
     try:
         out = subprocess.run(["memory_pressure"], capture_output=True, text=True, timeout=10).stdout
@@ -109,10 +99,15 @@ def tickets(sd, cls):
         p = os.path.join(d, f)
         try:
             with open(p) as fh:
+                try:  # the owner holds a lock while it waits; its pid alone may belong to another process by now
+                    fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    dead = True
+                except OSError:
+                    dead = False
                 t = json.load(fh)
         except Exception:
             continue
-        if not alive(t.get("pid", 0)):
+        if dead:
             try:
                 os.unlink(p)
             except OSError:
@@ -181,10 +176,12 @@ def acquire(cls, proj, cmd, timeout, use_gate=True, log=sys.stderr):
     os.makedirs(td, exist_ok=True)
     t0 = time.time()
     tf = os.path.join(td, "%.6f-%d.json" % (t0, os.getpid()))
-    with open(tf, "w") as fh:
-        json.dump({"pid": os.getpid(), "project": proj, "ts": t0, "cmd": cmd}, fh)
+    ticket = open(tf, "w")
     wait, last = 0.2, None
     try:
+        fcntl.flock(ticket, fcntl.LOCK_EX)  # before writing: a ticket with content and no lock is an abandoned one
+        json.dump({"pid": os.getpid(), "project": proj, "ts": t0, "cmd": cmd}, ticket)
+        ticket.flush()
         while True:
             queue = order(tickets(sd, cls), used_by_project(sd, cls))
             pos = next((i for i, t in enumerate(queue) if t["pid"] == os.getpid()), 0)
@@ -210,6 +207,7 @@ def acquire(cls, proj, cmd, timeout, use_gate=True, log=sys.stderr):
             os.unlink(tf)
         except OSError:
             pass
+        ticket.close()
 
 
 def cmd_run(a):

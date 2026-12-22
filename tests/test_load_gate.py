@@ -132,6 +132,25 @@ class Cli(unittest.TestCase):
         finally:
             holder.terminate(); holder.wait()
 
+    def test_abandoned_ticket_whose_pid_was_reused_does_not_block(self):
+        d = tempfile.mkdtemp(); q = Path(d, "queue", "demo"); q.mkdir(parents=True)
+        (q / "1.000000-1.json").write_text(json.dumps({"pid": 1, "project": "gone", "ts": 1.0, "cmd": "gone"}))  # pid 1 is always alive
+        r = run("run", "--class", "demo", "--no-gate", "--timeout", "1", "--", "echo", "in", env={"LOAD_GATE_DIR": d})
+        self.assertEqual((r.returncode, r.stdout), (0, "in\n"), r.stderr)
+
+    def test_a_waiting_job_keeps_its_ticket(self):
+        env = {"LOAD_GATE_DIR": tempfile.mkdtemp()}
+        cmd = [sys.executable, str(BIN / "load-gate"), "run", "--class", "demo", "--no-gate", "--"]
+        jobs = []
+        try:
+            for want in ("RUNNING pid=%d", "QUEUED #1 pid=%d", "QUEUED #2 pid=%d"):
+                jobs.append(subprocess.Popen(cmd + ["sleep", "20"], env={**os.environ, **env}, stderr=subprocess.DEVNULL))
+                limit, out = time.time() + 10, ""
+                while time.time() < limit and want % jobs[-1].pid not in out: out = run("status", env=env).stdout
+                self.assertIn(want % jobs[-1].pid, out)
+        finally:
+            for j in reversed(jobs): j.terminate(); j.wait()
+
     def test_nan_timeout_is_a_usage_error_and_nothing_runs(self):
         marker = os.path.join(tempfile.mkdtemp(), "ran")
         r = run("run", "--class", "demo", "--no-gate", "--timeout", "nan", "--", "touch", marker)
