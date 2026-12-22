@@ -48,7 +48,9 @@ Solo termina los procesos de ese archivo que siguen siendo los mismos: mismo pid
 orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"
 ```
 
-`shim` envuelve vitest, playwright, lighthouse y chrome-headless-shell. `orphan-scan` solo lista. Revisa antes esa lista: `orphan-scan --apply` la vuelve a hacer y termina los procesos que salgan en ella.
+En macOS, las versiones anteriores no veían los programas con una ruta larga, así que ahora la lista puede ser más larga: léela una vez antes de poner la orden encadenada en cron.
+
+`shim` envuelve vitest, playwright, lighthouse y chrome-headless-shell.
 
 Códigos de salida: el del propio comando; `75` si se agotó la espera de una plaza; `127` si no se pudo arrancar. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
 

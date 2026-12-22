@@ -48,7 +48,9 @@ It only terminates processes in that file that are still the same: same pid, sta
 orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"
 ```
 
-`shim` wraps vitest, playwright, lighthouse and chrome-headless-shell. `orphan-scan` only lists. Review that list first: `orphan-scan --apply` makes the list again and terminates the processes on it.
+On macOS, earlier versions missed programs with a long path, so the list can be longer now: read it once before you put the chained command in cron.
+
+`shim` wraps vitest, playwright, lighthouse and chrome-headless-shell.
 
 Exit codes: the command's own; `75` if the wait for a slot timed out; `127` if it could not be started. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
 
