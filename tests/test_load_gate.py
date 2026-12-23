@@ -547,6 +547,34 @@ class Orphans(unittest.TestCase):
             orph.apply([(p, "x")], wait=0, log=log)
         self.assertNotIn(mock.call(c.pid, orph.signal.SIGKILL), kill.mock_calls); self.assertIn("not forced", Path(log).read_text())
 
+    def test_apply_ends_a_process_that_changes_its_command_while_it_closes(self):
+        ready = os.path.join(tempfile.mkdtemp(), "ready")
+        code = ("import os, signal, sys, time\n"
+                "if sys.argv[1] == 'closing': signal.signal(15, signal.SIG_IGN)\n"
+                "else: signal.signal(15, lambda *a: os.execv(sys.executable, [sys.executable, '-c', CODE, 'closing']))\n"
+                "open(%r, 'a').write('x')\ntime.sleep(60)\n" % ready)
+        c = subprocess.Popen([sys.executable, "-c", "CODE = %r\nexec(CODE)" % code, "working"]); self.addCleanup(c.wait); self.addCleanup(c.kill)
+        limit = time.time() + 10
+        while not os.path.exists(ready) and time.time() < limit: time.sleep(0.05)
+        p = {**self.P, "pid": c.pid, "id": orph.identity(c.pid)}; log = os.path.join(tempfile.mkdtemp(), "l.tsv")
+        with mock.patch.object(orph, "list_processes", return_value=[p]):
+            orph.apply([(p, "x")], wait=2, log=log)
+        self.assertEqual(Path(ready).read_text(), "xx")  # it did change its command
+        try: rc = c.wait(3)
+        except subprocess.TimeoutExpired: rc = "still running"
+        self.assertEqual(rc, -9, Path(log).read_text()); self.assertIn("forced", Path(log).read_text())
+
+    def test_apply_says_what_it_could_not_end_and_exits_1(self):
+        c = self.child(); lst = os.path.join(tempfile.mkdtemp(), "orphans.json")
+        self.assertEqual(self.scan(["--list", lst], [c])[0], 0)
+        with mock.patch.object(orph.os, "kill"):  # no signal reaches it
+            rc, out = self.scan(["--apply", "--list", lst], [c])
+        self.assertEqual(rc, 1, out); self.assertIn("not ended, still running: %d" % c.pid, out)
+        same = orph.identity(c.pid)
+        with mock.patch.object(orph, "identity", side_effect=[same, same + " changed"]):  # between the list and the signal
+            rc, out = self.scan(["--apply", "--list", lst], [c])
+        self.assertEqual(rc, 1, out); self.assertIn("not ended, changed its command: %d" % c.pid, out); self.assertIsNone(c.poll())
+
     def test_a_list_that_cannot_be_used_is_an_error(self):
         c = self.child(); d = tempfile.mkdtemp(); bad = os.path.join(d, "bad.json")
         for text in (None, "{", "{}", "[1]", '[{"pid": %d}]' % c.pid, '[{"pid": %d, "id": ""}]' % c.pid):
