@@ -52,6 +52,8 @@ v0.1.0 missed most programs started by their full path on macOS, such as `/opt/h
 
 `shim` wraps vitest, playwright, lighthouse and chrome-headless-shell.
 
+> **Known problem:** `load-gate shim DIR` writes over the files that already have those names, also through a link: give it a new folder. The fix is [#28](https://github.com/mateopinto56-go/load-gate/pull/28) by @mwc0, and it is on its way.
+
 Exit codes: the command's own; `75` if the wait for a slot timed out (one hour by default; change it with `--timeout SECONDS` or `LOAD_GATE_TIMEOUT`, `0` waits without a limit); `127` if it could not be started. Signals are passed on to the command, except a SIGINT in the foreground of a terminal: Ctrl-C has already reached the command there. To stop it from another terminal, send SIGTERM (`kill PID`), not `kill -INT`. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
 
 OpenCode plugin: add `plugin/load-gate-plugin.js` to your OpenCode config. Environment: `LOAD_GATE_BIN` (path to the executable), `LOAD_GATE_OFF` (disable the plugin and shims when the value is `1`/`true`/`yes`/`on`, case-insensitive; `0` or an empty value keeps the gate on), `LOAD_GATE_EXCLUDE_DIRS` (colon-separated prefixes never wrapped).
