@@ -670,7 +670,8 @@ class LongNames(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0, "\n".join(" ".join(r[f] for f in fields) for r in rows) + "\n", "")
         with mock.patch.object(orph.subprocess, "run", side_effect=fake_ps):
             procs = orph.list_processes()
-        with mock.patch.object(orph, "in_systemd_service", side_effect=lambda pid: pid == 5):
+        with mock.patch.object(orph, "in_systemd_service", side_effect=lambda pid: pid == 5), \
+             mock.patch.object(orph, "own_name", side_effect=lambda pid: self.ROWS[pid][0]):
             return [p["pid"] for p, _ in orph.classify(procs, launchd={3}, service_fn=lambda pid: pid == 4, names=names,
                                                        cwd_fn=lambda pid: "/srv/postgres" if pid == 6 else "/work", me=999)]
 
@@ -734,6 +735,34 @@ class Doubts(unittest.TestCase):
         with mock.patch.dict(os.environ, PATH="/usr/bin:/bin"):
             self.assertEqual(orph.cwd_of(c.pid), d)
 
+    def test_a_title_that_only_mentions_a_name_is_not_that_name(self):
+        for title in ("supervisor of /srv/bin/node", "worker for /srv/python", "transcode with /usr/bin/ffmpeg", "tail -f /var/log/node"):
+            for own in ("perl", "node", ""):
+                with self.subTest(title, own=own): self.assertEqual(self.scan([(self.PID, title, title)], own=own)[0], [])
+
+    def test_a_name_that_the_program_file_does_not_confirm_is_a_doubt(self):
+        for title in ("node (vitest 1)", "/tmp/node things/tool", "/usr/bin/supervisor of /srv/bin/node", "/opt/homebrew/bin/node", "/opt/my tools/bin/node"):
+            for own in ("perl", ""):
+                with self.subTest(title, own=own):
+                    found, err = self.scan([(self.PID, title, title + " x.js")], own=own)
+                    self.assertEqual(found, []); self.assertIn("name", err); self.assertIn(str(self.PID), err)
+
+    def test_a_name_that_the_program_file_confirms_is_listed(self):
+        for title, own in (("node (vitest 1)", "node"), ("/opt/homebrew/bin/node", "node"), ("/opt/my tools/bin/node", "node"), ("/opt/homebrew/bin/python3.12", "Python"),
+                           ("/opt/x/chrome-headless-shell", "chrome-headless-"), ("node", "bun"), ("/bin/node", "")):  # the last two: short and plain, as in v0.1.0
+            with self.subTest(title): self.assertEqual(self.scan([(self.PID, title, title + " x")], own=own), ([self.PID], ""))
+
+    def test_a_name_cut_by_linux_needs_the_program_file_too(self):
+        row = [(self.PID, "chrome-headless", "/opt/chrome-headless-shell --x")]
+        self.assertEqual(self.scan(row, own="chrome-headless-shell"), ([self.PID], ""))
+        for own in ("perl", ""):
+            with self.subTest(own=own):
+                found, err = self.scan(row, own=own); self.assertEqual(found, []); self.assertIn("name", err)
+
+    def test_the_program_file_that_cannot_be_read_gives_no_name(self):
+        for fail in (subprocess.TimeoutExpired("ps", 10), OSError()):
+            with mock.patch.object(orph.subprocess, "run", side_effect=fail): self.assertEqual(orph.own_name(self.PID), "")
+
 
 class ExampleConfig(unittest.TestCase):
     def test_example_loads_in_sh_without_running_anything(self):
@@ -796,10 +825,10 @@ class ProcessListing(unittest.TestCase):
         def fake_ps(argv, **kw):
             row = {"uid": "501", "pid": "10", "ppid": "1", "tty": "?", "etime": "02:00:00", "rss": "2048", "pcpu": "0.0", "comm": "node helper", "command": "node helper --serve"}
             return subprocess.CompletedProcess(argv, 0, " ".join(row[f] for f in argv[-1].rstrip("=").split("=,")) + "\n", "")
-        for own, found in (("node helper", False), ("python3.12", False), ("node", True), ("node22", True), ("", True)):  # "": it cannot be read
+        for own, found in (("node helper", False), ("python3.12", False), ("node", True), ("node22", True), ("", False)):  # "": it cannot be read
             with self.subTest(own), mock.patch.object(orph.subprocess, "run", side_effect=fake_ps), mock.patch.object(orph, "own_name", return_value=own, create=True):
                 p, = orph.list_processes()
-                self.assertEqual(any(orph.name_matches(p[k], ["node"]) for k in ("comm", "full")), found)
+                self.assertEqual(len(orph.classify([p], names=["node"], exclude="nothing", cwd_fn=lambda pid: "/", service_fn=lambda pid: False, all_users=True)), found)
 
 if __name__ == "__main__":
     unittest.main()

@@ -42,12 +42,36 @@ def own_name(pid):
             return re.sub(r" \(deleted\)$", "", os.path.basename(os.readlink("/proc/%d/exe" % pid)))
         except OSError:
             return ""
-    return output(["ps", "-p", str(pid), "-o", "ucomm="]).strip()
+    try:
+        return output(["ps", "-p", str(pid), "-o", "ucomm="], timeout=10).strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
-def same_program(title, own):
-    """True if a title starts with the name of its program, without counting the version (python3, python3.11)."""
-    return not own or re.sub(r"[0-9.]*$", "", title.lower()) == re.sub(r"[0-9.]*$", "", own.lower())
+def same_program(name, own):
+    """True if name is the one of the program file, without counting the version (python3, python3.11)."""
+    name, own = name.lower(), own.lower()
+    if len(own) == 16 and name.startswith(own):  # macOS keeps only 16 characters of it
+        return True
+    return bool(own) and re.sub(r"[0-9.]*$", "", name) == re.sub(r"[0-9.]*$", "", own)
+
+
+def is_named(p, names):
+    """True if a process has one of the names, False if not, None if it may have it but its program file does not confirm it."""
+    title = p.get("title", p["comm"])
+    first = title.split(None, 1)[0]
+    if first == title and len(title) <= 16:
+        if name_matches(p["comm"], names):
+            return True
+        program = os.path.basename(p["cmd"].split(None, 1)[0])
+        maybe = [program] if len(title) == 15 and program.startswith(title) else []  # Linux keeps only 15 characters of the name
+    else:  # a path, which may have spaces, or a title: "node (vitest 1)". "supervisor of /srv/bin/node" is not node
+        maybe = [os.path.basename(first)] + ([p["comm"]] if title.startswith("/") else [])
+    maybe = [n for n in maybe if name_matches(n, names)]
+    if not maybe:
+        return False
+    own = own_name(p["pid"])
+    return True if any(same_program(n, own) for n in maybe) else None
 
 
 def list_processes():
@@ -58,17 +82,10 @@ def list_processes():
         p = line.split(None, 7)
         if len(p) < 8 or p[1] not in comms:
             continue
-        comm = full = os.path.basename(comms[p[1]])
-        first = comms[p[1]].split(None, 1)[0]
-        if first != comms[p[1]] and "/" not in first and same_program(first, own_name(int(p[1]))):  # a title: "node (vitest 1)"
-            full = first
-        program = os.path.basename(p[7].split(None, 1)[0])
-        if len(comm) == 15 and program.startswith(comm):  # Linux keeps only 15 characters of the name
-            full = program
         try:
             res.append({"uid": int(p[0]), "pid": int(p[1]), "ppid": int(p[2]), "tty": p[3], "age": parse_etime(p[4]),
                         "rss_mb": int(p[5]) / 1024.0, "cpu": float(p[6].replace(",", ".")),
-                        "comm": comm, "full": full, "cmd": p[7]})
+                        "comm": os.path.basename(comms[p[1]]), "title": comms[p[1]], "cmd": p[7]})
         except ValueError:
             pass
     return res
@@ -145,12 +162,16 @@ def classify(procs, launchd=frozenset(), age_min=30, names=None, exclude=None,
             continue
         if not all_users and p.get("uid", uid) != uid:
             continue
-        if not name_matches(p["comm"], names) and not name_matches(p.get("full", ""), names):
+        named = is_named(p, names)
+        if named is False:
             continue
         if p["pid"] in launchd or service_fn(p["pid"]) or in_systemd_service(p["pid"]):
             continue
         cwd = cwd_fn(p["pid"])
         if excl.search(p["cmd"]) or excl.search(cwd) or excl.search(re.sub(r" \(deleted\)$", "", cwd)):
+            continue
+        if named is None:
+            doubts.append((p["pid"], "its name may be on the list, but its program file does not confirm it"))
             continue
         if not cwd:
             doubts.append((p["pid"], "its folder cannot be read, so ORPHAN_EXCLUDE cannot be checked"))
