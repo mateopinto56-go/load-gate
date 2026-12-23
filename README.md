@@ -42,13 +42,13 @@ orphan-scan --list orphans.json
 orphan-scan --apply --list orphans.json
 ```
 
-It only terminates processes in that file that are still the same: same pid, start time and command. If a process has changed, or another one has taken its pid, it is left alone and the output says so. If one could not be ended (no permission, or it is still running), it says which and exits with 1. `--apply` on its own no longer works: without `--list` it exits with 2 and ends nothing. In cron or launchd, chain the two commands (there nobody reviews the list):
+It only terminates processes in that file that are still the same: same pid, start time and command. If a process has changed, or another one has taken its pid, it is left alone and the output says so. If one could not be ended (no permission, or it is still running), it says which and exits with 1. `--apply` on its own no longer works: without `--list` it exits with 2 and ends nothing. In cron or launchd, chain the two commands (there nobody reviews the list). They do not read the settings of your shell, so set `ORPHAN_EXCLUDE` and the other `ORPHAN_*` variables in the crontab or the launchd file too:
 
 ```sh
 orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"
 ```
 
-v0.1.0 missed most programs started by their full path on macOS, such as `/opt/homebrew/bin/node`, and those with a name of more than 15 characters, such as `chrome-headless-shell`, on Linux. They are listed now, so the list can be longer: read it once before you put the chained command in cron. v0.1.0 could also list a program that is not on the list of names when its path had a space: it read `/tmp/node things/tool` as `node`. Now it reads `tool`. If you use v0.1.0 on macOS, update before you use `--apply`.
+v0.1.0 missed most programs started by their full path on macOS, such as `/opt/homebrew/bin/node`, and those with a name of more than 15 characters, such as `chrome-headless-shell`, on Linux. They are listed now, so the list can be longer: read it once before you put the chained command in cron. v0.1.0 could also list a program that is not on the list of names when its path had a space: it read `/tmp/node things/tool` as `node`. Now that program is left out. Run from cron on macOS, v0.1.0 did not find `lsof`, so it ignored exclusions by folder. If you use v0.1.0 on macOS, update before you use `--apply`.
 
 `shim` wraps vitest, playwright, lighthouse and chrome-headless-shell.
 
@@ -58,7 +58,7 @@ OpenCode plugin: add `plugin/load-gate-plugin.js` to your OpenCode config. Envir
 
 ## Limits
 
-The classifier of the plugin is a regex over the command text, not a process monitor: commands launched indirectly (scripts, `make`) are not wrapped unless the tool inside is called through a shim. `orphan-scan` relies on `ps`, `lsof` and (macOS) `launchctl`; always review the list before `--apply`. By default it only considers processes of **your own uid** (`--all-users` lifts that), matches names exactly or with a version suffix (`python3`, `python3.11`) and never by prefix, takes an empty `ORPHAN_NAMES` or `ORPHAN_EXCLUDE` as the default, and on Linux skips processes whose `/proc/PID/cgroup` contains `.service` (managed by systemd).
+The classifier of the plugin is a regex over the command text, not a process monitor: commands launched indirectly (scripts, `make`) are not wrapped unless the tool inside is called through a shim. `orphan-scan` relies on `ps`, `lsof` and (macOS) `launchctl`; always review the list before `--apply`. When it is not sure of the name of a process, of its folder or of whether it is a service, it does not list it, and says so in the error output (`left out PID: ...`). By default it only considers processes of **your own uid** (`--all-users` lifts that), matches names exactly or with a version suffix (`python3`, `python3.11`) and never by prefix, takes an empty `ORPHAN_NAMES` or `ORPHAN_EXCLUDE` as the default, and on Linux skips processes whose `/proc/PID/cgroup` contains `.service` (managed by systemd).
 
 ## Tests
 
