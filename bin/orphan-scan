@@ -39,6 +39,16 @@ def ps_lines(fields):
     return output(["ps", "-ww", "-axo", fields]).splitlines()  # -ww: whole commands, even if COLUMNS is set
 
 
+def lsof(pid, what):
+    """Paths that a process has as "cwd" (its folder) or "txt" (its program). [] if they cannot be read."""
+    try:  # cron on macOS has PATH=/usr/bin:/bin, without the folder of lsof
+        out = output([shutil.which("lsof") or "/usr/sbin/lsof", "-a", "-p", str(pid), "-d", what, "-Fn"], timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    # not "n/proc/10/cwd (readlink: Permission denied)"
+    return [line[1:] for line in out.splitlines() if line.startswith("n/") and not line.startswith("n/proc/")]
+
+
 def own_name(pid):
     """Name of the program file, which a process cannot change by setting a title. "" if it cannot be read."""
     if os.path.isdir("/proc/self"):  # Linux
@@ -47,15 +57,19 @@ def own_name(pid):
         except OSError:
             return ""
     try:
-        return output(["ps", "-p", str(pid), "-o", "ucomm="], timeout=10).strip()
+        own = output(["ps", "-p", str(pid), "-o", "ucomm="], timeout=10).strip()
     except (OSError, subprocess.SubprocessError):
         return ""
+    if len(own) < 16:
+        return own
+    # macOS keeps only 16 characters there; the whole name is in the first program file that lsof lists
+    return next((n for n in map(os.path.basename, lsof(pid, "txt")) if n.startswith(own)), "")
 
 
 def same_program(name, own):
     """True if name is the one of the program file, without counting the version (python3, python3.11)."""
     name, own = name.lower(), own.lower()
-    if len(own) == 16 and name.startswith(own) or len(name) == 15 and own.startswith(name):  # cut by macOS, or by Linux
+    if len(name) == 15 and own.startswith(name):  # ORPHAN_NAMES may have a name as Linux cuts it
         return True
     return bool(own) and re.sub(r"[0-9.]*$", "", name) == re.sub(r"[0-9.]*$", "", own)
 
@@ -141,15 +155,7 @@ def cwd_of(pid):
     try:  # Linux
         return os.fsencode(os.readlink("/proc/%d/cwd" % pid)).decode(errors="replace")
     except OSError:
-        pass
-    try:  # cron on macOS has PATH=/usr/bin:/bin, without the folder of lsof
-        out = output([shutil.which("lsof") or "/usr/sbin/lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], timeout=10)
-        for line in out.splitlines():
-            if line.startswith("n/") and not line.startswith("n/proc/"):  # "n/proc/10/cwd (readlink: Permission denied)"
-                return line[1:]
-    except Exception:
-        pass
-    return ""
+        return next(iter(lsof(pid, "cwd")), "")
 
 
 def is_service_env(pid):

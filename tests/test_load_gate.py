@@ -768,7 +768,7 @@ class Doubts(unittest.TestCase):
 
     def test_a_name_that_the_program_file_confirms_is_listed(self):
         for title, own in (("node (vitest 1)", "node"), ("/opt/homebrew/bin/node", "node"), ("/opt/my tools/bin/node", "node"), ("/opt/homebrew/bin/python3.12", "Python"),
-                           ("/opt/x/chrome-headless-shell", "chrome-headless-"), ("node", "node"), ("node", "node22"),
+                           ("/opt/x/chrome-headless-shell", "chrome-headless-shell"), ("node", "node"), ("node", "node22"),
                            ("python", "Python"), ("python3", "python3.12"), ("/usr/bin/ffmpeg", "ffmpeg")):
             with self.subTest(title): self.assertEqual(self.scan([(self.PID, title, title + " x")], own=own), ([self.PID], ""))
 
@@ -777,6 +777,19 @@ class Doubts(unittest.TestCase):
             for title in ("2.1.0", "/Users/a/.local/share/tool/versions/2.1.0"):
                 with self.subTest(names, title=title): self.assertEqual(self.scan([(self.PID, title, title + " x")], own="2.1.0", names=names), ([], ""))
             self.assertEqual(self.scan(self.NODE, names=names)[0], [self.PID])
+
+    def test_a_long_name_that_macos_cuts_is_read_whole(self):
+        """ps gives 16 characters there: chrome-headless-shell and chrome-headless-other look the same."""
+        for path, own, listed in (("/x/chrome-headless-shell", "chrome-headless-shell", True), ("/x/chrome-headless-other", "chrome-headless-other", False),
+                                  ("", "", False), ("/x/exactly-16-chars", "exactly-16-chars", False)):
+            def fake(argv, **kw):
+                out = (os.path.basename(path)[:16] or "chrome-headless-") + "\n" if argv[-1] == "ucomm=" else "p10\nftxt\nn%s\nftxt\nn/usr/lib/dyld\n" % path if path else ""
+                return subprocess.CompletedProcess(argv, 0, out, "")
+            with self.subTest(path), mock.patch.object(orph.os.path, "isdir", return_value=False), mock.patch.object(orph.subprocess, "run", side_effect=fake):
+                self.assertEqual(orph.own_name(self.PID), own)
+                title = "/a link/chrome-headless-shell"  # a link gives any program this title
+                p = {"pid": self.PID, "comm": os.path.basename(title), "title": title, "cmd": title}
+                self.assertEqual(orph.is_named(p, ["chrome-headless-shell"]), True if listed else None)
 
     def test_a_short_name_is_checked_too(self):
         """A shell script called ffmpeg, a title of just "node", or one that ends in /node."""
