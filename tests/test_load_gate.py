@@ -1,4 +1,4 @@
-import contextlib, importlib.machinery, importlib.util, io, json, os, pty, select, signal, subprocess, sys, tempfile, time, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, os, pty, select, shutil, signal, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 from pathlib import Path
 
@@ -674,6 +674,31 @@ class ProcessListing(unittest.TestCase):
         self.assertEqual(procs[10]["comm"], "server")
         self.assertEqual(procs[11]["comm"], "node")
         self.assertEqual(procs[11]["cmd"], "/Users/a/My Tools/bin/node --serve")
+
+    def test_a_program_that_changes_its_title_is_still_found(self):
+        """node and vitest workers do it: the system then shows "node (vitest 1)" as the name."""
+        node = shutil.which("node")
+        if not node: self.skipTest("needs node")
+        for title in ("node (vitest 1)", "node /srv/app/x.js"):
+            c = subprocess.Popen([node, "-e", "process.title = process.argv[1]; setTimeout(() => {}, 60000)", title])
+            try:
+                limit, p = time.time() + 10, {}
+                while time.time() < limit and not p.get("cmd", "").startswith(title):
+                    p = next((x for x in orph.list_processes() if x["pid"] == c.pid), {})
+                with self.subTest(title):
+                    found = orph.classify([{**p, "ppid": 1, "tty": "?", "age": 7200}], names=["node"], exclude="nothing", cwd_fn=lambda pid: "", service_fn=lambda pid: False)
+                    self.assertEqual(len(found), 1, p)
+            finally:
+                c.kill(); c.wait()
+
+    def test_a_program_whose_own_name_has_a_space_is_not_taken_for_another(self):
+        def fake_ps(argv, **kw):
+            row = {"uid": "501", "pid": "10", "ppid": "1", "tty": "?", "etime": "02:00:00", "rss": "2048", "pcpu": "0.0", "comm": "node helper", "command": "node helper --serve"}
+            return subprocess.CompletedProcess(argv, 0, " ".join(row[f] for f in argv[-1].rstrip("=").split("=,")) + "\n", "")
+        for own, found in (("node helper", False), ("python3.12", False), ("node", True), ("node22", True), ("", True)):  # "": it cannot be read
+            with self.subTest(own), mock.patch.object(orph.subprocess, "run", side_effect=fake_ps), mock.patch.object(orph, "own_name", return_value=own, create=True):
+                p, = orph.list_processes()
+                self.assertEqual(any(orph.name_matches(p[k], ["node"]) for k in ("comm", "full")), found)
 
 if __name__ == "__main__":
     unittest.main()

@@ -35,6 +35,21 @@ def ps_lines(fields):
     return output(["ps", "-axo", fields]).splitlines()
 
 
+def own_name(pid):
+    """Name of the program file, which a process cannot change by setting a title. "" if it cannot be read."""
+    if os.path.isdir("/proc/self"):  # Linux
+        try:
+            return re.sub(r" \(deleted\)$", "", os.path.basename(os.readlink("/proc/%d/exe" % pid)))
+        except OSError:
+            return ""
+    return output(["ps", "-p", str(pid), "-o", "ucomm="]).strip()
+
+
+def same_program(title, own):
+    """True if a title starts with the name of its program, without counting the version (python3, python3.11)."""
+    return not own or re.sub(r"[0-9.]*$", "", title.lower()) == re.sub(r"[0-9.]*$", "", own.lower())
+
+
 def list_processes():
     # comm can contain spaces (macOS prints the full path), so it gets its own listing where it is the last column
     comms = dict(x for x in (line.strip().split(None, 1) for line in ps_lines("pid=,comm=")) if len(x) == 2)
@@ -44,6 +59,9 @@ def list_processes():
         if len(p) < 8 or p[1] not in comms:
             continue
         comm = full = os.path.basename(comms[p[1]])
+        first = comms[p[1]].split(None, 1)[0]
+        if first != comms[p[1]] and "/" not in first and same_program(first, own_name(int(p[1]))):  # a title: "node (vitest 1)"
+            full = first
         program = os.path.basename(p[7].split(None, 1)[0])
         if len(comm) == 15 and program.startswith(comm):  # Linux keeps only 15 characters of the name
             full = program
