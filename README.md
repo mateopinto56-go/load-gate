@@ -8,8 +8,6 @@ A global queue for heavy work, so that many automated agents or CI-like jobs sha
 - `bin/orphan-scan`: lists orphaned processes (parent PID 1, no TTY, at least 30 minutes old unless you change `--age-min`, on an allow-list of names). **Dry run by default**; `--apply` sends SIGTERM, then SIGKILL, to the processes in a list you reviewed, and logs it.
 - `plugin/load-gate-plugin.js`: an [OpenCode](https://opencode.ai) plugin that wraps heavy shell commands in `load-gate` automatically.
 
-> **Known problem (22 December 2026):** on macOS, `orphan-scan` in v0.1.0 and in `main` does not recognize most processes started by their full path, such as `/opt/homebrew/bin/node`, so `TOTAL: 0` does not mean that there are no orphans. It can also list a program that is not on the list when its path has a space, for example `/tmp/node things/tool`, which it reads as `node`. `--apply` would terminate it: do not use `--apply` on macOS until this is fixed.
-
 ## Install
 
 ```sh
@@ -50,7 +48,7 @@ It only terminates processes in that file that are still the same: same pid, sta
 orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"
 ```
 
-Earlier versions missed programs with a long path on macOS, and with a name of more than 15 characters, such as `chrome-headless-shell`, on Linux, so the list can be longer now: read it once before you put the chained command in cron.
+v0.1.0 missed most programs started by their full path on macOS, such as `/opt/homebrew/bin/node`, and those with a name of more than 15 characters, such as `chrome-headless-shell`, on Linux. They are listed now, so the list can be longer: read it once before you put the chained command in cron. v0.1.0 could also list a program that is not on the list of names when its path had a space: it read `/tmp/node things/tool` as `node`. Now it reads `tool`. If you use v0.1.0 on macOS, update before you use `--apply`.
 
 `shim` wraps vitest, playwright, lighthouse and chrome-headless-shell.
 
