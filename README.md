@@ -8,6 +8,8 @@ A global queue for heavy work, so that many automated agents or CI-like jobs sha
 - `bin/orphan-scan`: lists orphaned processes (parent PID 1, no TTY, old, on an allow-list of names). **Dry run by default**; `--apply` sends SIGTERM, then SIGKILL, and logs it.
 - `plugin/load-gate-plugin.js`: an [OpenCode](https://opencode.ai) plugin that wraps heavy shell commands in `load-gate` automatically.
 
+> **Known problem (22 December 2026):** on macOS, `orphan-scan` in v0.1.0 and in `main` does not recognize most processes started by their full path, such as `/opt/homebrew/bin/node`, so `TOTAL: 0` does not mean that there are no orphans. It can also list a program that is not on the list when its path has a space, for example `/tmp/node things/tool`, which it reads as `node`. `--apply` would terminate it: do not use `--apply` on macOS until this is fixed.
+
 ## Install
 
 ```sh

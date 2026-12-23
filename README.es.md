@@ -8,6 +8,8 @@ Una cola global para trabajo pesado, para que varios agentes automáticos o tare
 - `bin/orphan-scan`: lista procesos huérfanos (padre PID 1, sin TTY, antiguos, con una lista de nombres permitidos). **Simulación por defecto**; `--apply` envía SIGTERM, luego SIGKILL, y lo registra.
 - `plugin/load-gate-plugin.js`: plugin de [OpenCode](https://opencode.ai) que envuelve los comandos pesados en `load-gate` automáticamente.
 
+> **Problema conocido (22 de diciembre de 2026):** en macOS, `orphan-scan`, en la v0.1.0 y en `main`, no reconoce la mayoría de los procesos lanzados con su ruta completa, como `/opt/homebrew/bin/node`, así que `TOTAL: 0` no quiere decir que no haya huérfanos. También puede listar un programa que no está en la lista si su ruta lleva un espacio, por ejemplo `/tmp/node cosas/herramienta`, que lee como `node`. `--apply` lo terminaría: no uses `--apply` en macOS hasta que esté arreglado.
+
 ## Instalación
 
 ```sh
