@@ -392,7 +392,8 @@ class Orphans(unittest.TestCase):
     def classify(self, p, **kw):
         base = dict(cwd_fn=lambda pid: "/work/app", service_fn=lambda pid: False, me=999)
         base.update(kw)
-        return orph.classify([p], **base)
+        with mock.patch.object(orph, "own_name", return_value=p["comm"]):
+            return orph.classify([p], **base)
 
     def test_old_parentless_node_is_candidate(self):
         self.assertEqual(len(self.classify(self.P)), 1)
@@ -457,6 +458,7 @@ class Orphans(unittest.TestCase):
         with mock.patch.object(orph, "list_processes", return_value=procs), \
              mock.patch.object(orph, "launchd_pids", return_value=set()), \
              mock.patch.object(orph, "in_systemd_service", return_value=False), \
+             mock.patch.object(orph, "own_name", return_value="node"), \
              mock.patch.object(orph.sys, "stdin", mock.Mock(isatty=lambda: terminal)), \
              mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             try:
@@ -696,18 +698,17 @@ class Doubts(unittest.TestCase):
     """When the name, the folder or the service of a process is not certain, it is not listed, and the output says so.
     ps, lsof and launchctl are fake here. The only real processes are children of the test, and nothing is ever applied."""
 
-    def scan(self, rows, own=None, exclude="protected", names="", **tools):
+    def scan(self, rows, own="node", exclude="protected", names="", **tools):
         """Run main() over rows of (pid, comm, command) with fake tools; returns (pids listed, stderr)."""
         listing = lambda f: "".join("printf '%%s\\n' '%s'\n" % f(*r) for r in rows)
-        bodies = {"ps": 'case "$*" in\n*ucomm=*) %s ;;\n*eww*) %s ;;\n*lstart*|*ppid=,command=*) echo S 1 5 x ;;\n*pid=,comm=) %s ;;\n*) %s ;;\nesac' % (
-                      tools.pop("ucomm", ":"), tools.pop("eww", "echo XPC_SERVICE_NAME=0"), listing(lambda p, c, _: "%d %s" % (p, c)),
+        bodies = {"ps": 'case "$*" in\n*eww*) %s ;;\n*lstart*|*ppid=,command=*) echo S 1 5 x ;;\n*pid=,comm=) %s ;;\n*) %s ;;\nesac' % (
+                      tools.pop("eww", "echo XPC_SERVICE_NAME=0"), listing(lambda p, c, _: "%d %s" % (p, c)),
                       listing(lambda p, c, cmd: "%d %d 1 ?? 05:00:00 1024 0.0 %s" % (os.getuid(), p, cmd))),
                   "lsof": "echo n/work", "launchctl": "echo PID"}
         bodies.update(tools)
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, PATH=fake_tools(**bodies), ORPHAN_EXCLUDE=exclude, ORPHAN_AGE_MIN="30", ORPHAN_NAMES=names), \
-             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), contextlib.ExitStack() as st:
-            if own is not None: st.enter_context(mock.patch.object(orph, "own_name", side_effect=lambda pid: own))
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.object(orph, "own_name", return_value=own):
             self.assertEqual(orph.main([]), 0)
         return [int(l.split()[0]) for l in out.getvalue().splitlines() if l.split()[0].isdigit()], err.getvalue()
 
@@ -760,8 +761,16 @@ class Doubts(unittest.TestCase):
 
     def test_a_name_that_the_program_file_confirms_is_listed(self):
         for title, own in (("node (vitest 1)", "node"), ("/opt/homebrew/bin/node", "node"), ("/opt/my tools/bin/node", "node"), ("/opt/homebrew/bin/python3.12", "Python"),
-                           ("/opt/x/chrome-headless-shell", "chrome-headless-"), ("node", "bun"), ("/bin/node", "")):  # the last two: short and plain, as in v0.1.0
+                           ("/opt/x/chrome-headless-shell", "chrome-headless-"), ("node", "node"), ("node", "node22"),
+                           ("python", "Python"), ("python3", "python3.12"), ("/usr/bin/ffmpeg", "ffmpeg")):
             with self.subTest(title): self.assertEqual(self.scan([(self.PID, title, title + " x")], own=own), ([self.PID], ""))
+
+    def test_a_short_name_is_checked_too(self):
+        """A shell script called ffmpeg, a title of just "node", or one that ends in /node."""
+        for title, own in (("ffmpeg", "bash"), ("python", "bash"), ("node", "perl"), ("cache:/srv/node", "redis-server"), ("node", ""), ("/bin/node", "")):
+            with self.subTest(title, own=own):
+                found, err = self.scan([(self.PID, title, title + " x")], own=own)
+                self.assertEqual(found, []); self.assertIn("name", err); self.assertIn(str(self.PID), err)
 
     def test_a_name_cut_by_linux_needs_the_program_file_too(self):
         row = [(self.PID, "chrome-headless", "/opt/chrome-headless-shell --x")]

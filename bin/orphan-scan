@@ -56,7 +56,7 @@ def own_name(pid):
 def same_program(name, own):
     """True if name is the one of the program file, without counting the version (python3, python3.11)."""
     name, own = name.lower(), own.lower()
-    if len(own) == 16 and name.startswith(own):  # macOS keeps only 16 characters of it
+    if len(own) == 16 and name.startswith(own) or len(name) == 15 and own.startswith(name):  # cut by macOS, or by Linux
         return True
     return bool(own) and re.sub(r"[0-9.]*$", "", name) == re.sub(r"[0-9.]*$", "", own)
 
@@ -65,13 +65,12 @@ def is_named(p, names):
     """True if a process has one of the names, False if not, None if it may have it but its program file does not confirm it."""
     title = p.get("title", p["comm"])
     first = title.split(None, 1)[0]
-    if first == title and len(title) <= 16:
-        if name_matches(p["comm"], names):
-            return True
-        program = os.path.basename(p["cmd"].split(None, 1)[0])
-        maybe = [program] if len(title) == 15 and program.startswith(title) else []  # Linux keeps only 15 characters of the name
-    else:  # a path, which may have spaces, or a title: "node (vitest 1)". "supervisor of /srv/bin/node" is not node
-        maybe = [os.path.basename(first)] + ([p["comm"]] if title.startswith("/") else [])
+    program = os.path.basename(p["cmd"].split(None, 1)[0])
+    maybe = [os.path.basename(first)]  # "node", or a title: "node (vitest 1)". "supervisor of /srv/bin/node" is not node
+    if title.startswith("/"):  # a path may have spaces
+        maybe.append(p["comm"])
+    if len(title) == 15 and program.startswith(title):  # Linux keeps only 15 characters of the name
+        maybe.append(program)
     maybe = [n for n in maybe if name_matches(n, names)]
     if not maybe:
         return False
