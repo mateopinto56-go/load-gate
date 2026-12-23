@@ -17,6 +17,14 @@ lg = load("load-gate")
 orph = load("orphan-scan")
 
 
+def fake_tools(**bodies):
+    """A PATH where these programs come first, so no test looks at the real processes."""
+    d = Path(tempfile.mkdtemp())
+    for name, body in {"ps": ":", "lsof": ":", "launchctl": "echo PID", **bodies}.items():
+        (d / name).write_text("#!/bin/sh\n%s\n" % body); (d / name).chmod(0o755)
+    return str(d) + os.pathsep + os.environ["PATH"]
+
+
 def run(*args, env=None, timeout=60):
     e = {**os.environ, "LOAD_GATE_DIR": tempfile.mkdtemp(), **(env or {})}
     return subprocess.run([sys.executable, str(BIN / "load-gate"), *args], capture_output=True, text=True, env=e, timeout=timeout)
@@ -492,7 +500,7 @@ class Orphans(unittest.TestCase):
             except OSError: pass
             before = os.fstat(r).st_mode
             p = subprocess.run([sys.executable, str(BIN / "orphan-scan"), "--list", "/dev/stdout"], stdout=w, stderr=subprocess.PIPE,
-                               text=True, timeout=60, env=dict(os.environ, ORPHAN_NAMES="no-such-program"))
+                               text=True, timeout=60, env=dict(os.environ, PATH=fake_tools()))
             self.assertEqual(p.returncode, 0, p.stderr); self.assertEqual(os.fstat(r).st_mode, before)
             self.assertTrue(os.read(r, 65536).startswith(b"[]"))
         finally:
@@ -600,7 +608,7 @@ class Orphans(unittest.TestCase):
         self.assertEqual(self.scan(["--list", os.path.join(d, "no", "x.json")], [c])[0], 2)
 
     def test_cli_dry_run_exits_zero(self):
-        r = subprocess.run([sys.executable, str(BIN / "orphan-scan")], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, str(BIN / "orphan-scan")], capture_output=True, text=True, timeout=60, env=dict(os.environ, PATH=fake_tools()))
         self.assertEqual(r.returncode, 0); self.assertIn("dry run", r.stdout)
 
     def test_apply_skips_changed_process_and_logs(self):
@@ -686,22 +694,18 @@ class LongNames(unittest.TestCase):
 
 class Doubts(unittest.TestCase):
     """When the name, the folder or the service of a process is not certain, it is not listed, and the output says so.
-    ps, lsof and launchctl are fake here: no real process is looked at, and nothing is ever applied."""
+    ps, lsof and launchctl are fake here. The only real processes are children of the test, and nothing is ever applied."""
 
-    def scan(self, rows, own=None, exclude="protected", path=None, **tools):
+    def scan(self, rows, own=None, exclude="protected", names="", **tools):
         """Run main() over rows of (pid, comm, command) with fake tools; returns (pids listed, stderr)."""
-        d = Path(tempfile.mkdtemp())
         listing = lambda f: "".join("printf '%%s\\n' '%s'\n" % f(*r) for r in rows)
         bodies = {"ps": 'case "$*" in\n*ucomm=*) %s ;;\n*eww*) %s ;;\n*lstart*|*ppid=,command=*) echo S 1 5 x ;;\n*pid=,comm=) %s ;;\n*) %s ;;\nesac' % (
                       tools.pop("ucomm", ":"), tools.pop("eww", "echo XPC_SERVICE_NAME=0"), listing(lambda p, c, _: "%d %s" % (p, c)),
                       listing(lambda p, c, cmd: "%d %d 1 ?? 05:00:00 1024 0.0 %s" % (os.getuid(), p, cmd))),
                   "lsof": "echo n/work", "launchctl": "echo PID"}
         bodies.update(tools)
-        for name, body in bodies.items():
-            if body is not None:
-                (d / name).write_text("#!/bin/sh\n%s\n" % body); (d / name).chmod(0o755)
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.dict(os.environ, PATH=str(d) + os.pathsep + (path or os.environ["PATH"]), ORPHAN_EXCLUDE=exclude, ORPHAN_AGE_MIN="30", ORPHAN_NAMES=""), \
+        with mock.patch.dict(os.environ, PATH=fake_tools(**bodies), ORPHAN_EXCLUDE=exclude, ORPHAN_AGE_MIN="30", ORPHAN_NAMES=names), \
              contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), contextlib.ExitStack() as st:
             if own is not None: st.enter_context(mock.patch.object(orph, "own_name", side_effect=lambda pid: own))
             self.assertEqual(orph.main([]), 0)
@@ -727,8 +731,15 @@ class Doubts(unittest.TestCase):
         self.assertEqual(self.scan(self.NODE, exclude="/protected$", lsof="echo 'n/srv/protected (deleted)'"), ([], ""))
         self.assertEqual(self.scan(self.NODE, exclude="/protected$", lsof="echo 'n/srv/other (deleted)'")[0], [self.PID])
 
-    def test_the_folder_is_read_with_the_path_of_cron(self):
-        """cron on macOS uses PATH=/usr/bin:/bin, and lsof is in /usr/sbin."""
+    def test_lsof_is_found_with_the_path_of_cron(self):
+        """cron on macOS uses PATH=/usr/bin:/bin, and lsof is in /usr/sbin. Without /proc here, so that it can also fail on Linux."""
+        with mock.patch.object(orph.os, "readlink", side_effect=OSError), mock.patch.object(orph.shutil, "which", return_value=None), \
+             mock.patch.object(orph.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "p1\nn/work\n", "")) as ran:
+            self.assertEqual(orph.cwd_of(self.PID), "/work")
+        self.assertEqual(ran.call_args[0][0][0], "/usr/sbin/lsof")
+
+    def test_the_folder_of_a_real_process_is_read_with_the_path_of_cron(self):
+        """With the real lsof on macOS. Linux reads /proc, so there it says nothing about lsof."""
         d = os.path.realpath(tempfile.mkdtemp())
         c = subprocess.Popen(["sleep", "60"], cwd=d); self.addCleanup(c.wait); self.addCleanup(c.kill)
         if not (os.path.isdir("/proc/self") or os.path.exists("/usr/sbin/lsof")): self.skipTest("needs /proc or lsof")
@@ -833,8 +844,9 @@ class ProcessListing(unittest.TestCase):
             c = subprocess.Popen([node, "-e", "process.title = process.argv[1]; setTimeout(() => {}, 60000)", title])
             try:
                 limit, p = time.time() + 10, {}
+                only = lambda fields: orph.output(["ps", "-ww", "-p", str(c.pid), "-o", fields]).splitlines()  # this child, not the whole machine
                 while time.time() < limit and not p.get("cmd", "").startswith(title):
-                    p = next((x for x in orph.list_processes() if x["pid"] == c.pid), {})
+                    with mock.patch.object(orph, "ps_lines", only): p = next(iter(orph.list_processes()), {})
                 with self.subTest(title):
                     found = orph.classify([{**p, "ppid": 1, "tty": "?", "age": 7200}], names=["node"], exclude="nothing", cwd_fn=lambda pid: "/", service_fn=lambda pid: False)
                     self.assertEqual(len(found), 1, p)
