@@ -763,6 +763,17 @@ class Doubts(unittest.TestCase):
         for fail in (subprocess.TimeoutExpired("ps", 10), OSError()):
             with mock.patch.object(orph.subprocess, "run", side_effect=fail): self.assertEqual(orph.own_name(self.PID), "")
 
+    def test_a_service_that_cannot_be_ruled_out_is_a_doubt(self):
+        for what, tools in (("ps fails", {"eww": "exit 1"}), ("launchctl fails", {"launchctl": "exit 1"})):
+            with self.subTest(what):
+                found, err = self.scan(self.NODE, **tools)
+                self.assertEqual(found, []); self.assertIn("service", err)
+        for name in ("is_service_env", "launchd_pids"):
+            with self.subTest(name), mock.patch.object(orph.subprocess, "run", side_effect=subprocess.TimeoutExpired("x", 10)):
+                self.assertIsNone(getattr(orph, name)(*[self.PID][:name == "is_service_env"]))
+        with mock.patch.object(orph.subprocess, "run", side_effect=FileNotFoundError):  # Linux has no launchctl
+            self.assertEqual(orph.launchd_pids(), set())
+
 
 class ExampleConfig(unittest.TestCase):
     def test_example_loads_in_sh_without_running_anything(self):
