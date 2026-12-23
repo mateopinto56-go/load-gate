@@ -606,7 +606,9 @@ class Orphans(unittest.TestCase):
     def test_apply_skips_changed_process_and_logs(self):
         log = os.path.join(tempfile.mkdtemp(), "l.tsv")
         gone = ({**self.P, "pid": 2 ** 22 + 12345}, "x")
-        orph.apply([gone], wait=0, log=log)
+        with mock.patch.object(orph, "list_processes", return_value=[]), mock.patch.object(orph.os, "kill") as kill:  # never the real list, never a signal
+            orph.apply([gone], wait=0, log=log)
+        kill.assert_not_called()
         self.assertIn("skipped", Path(log).read_text())
 
     def test_apply_invalid_orphan_kill_wait_env_falls_back(self):
@@ -615,7 +617,8 @@ class Orphans(unittest.TestCase):
         try:
             log = os.path.join(tempfile.mkdtemp(), "k.tsv")
             gone = ({**self.P, "pid": 2 ** 22 + 12345}, "x")
-            orph.apply([gone], log=log)  # wait=None: reads ORPHAN_KILL_WAIT from the env
+            with mock.patch.object(orph, "list_processes", return_value=[]), mock.patch.object(orph.os, "kill") as kill:  # never the real list, never a signal
+                orph.apply([gone], log=log)  # wait=None: reads ORPHAN_KILL_WAIT from the env
             self.assertIn("skipped", Path(log).read_text())
         finally:
             os.environ.pop("ORPHAN_KILL_WAIT")
@@ -627,7 +630,8 @@ class Orphans(unittest.TestCase):
         orig = os.getcwd()
         try:
             os.chdir(d)
-            log = orph.apply([({**self.P, "pid": 2 ** 22 + 9999}, "x")], wait=0, log="plain.tsv")
+            with mock.patch.object(orph, "list_processes", return_value=[]), mock.patch.object(orph.os, "kill") as kill:  # never the real list, never a signal
+                log = orph.apply([({**self.P, "pid": 2 ** 22 + 9999}, "x")], wait=0, log="plain.tsv")
             self.assertTrue(os.path.exists(log))
         finally:
             os.chdir(orig)
