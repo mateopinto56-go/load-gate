@@ -29,10 +29,8 @@ def parse_etime(s):
 
 def output(argv, **kw):
     """What a program prints. A name or an argument may not be UTF-8: that must not stop the scan or lift a protection."""
-    # cron sets no language: without one, ps and lsof write accents as "?" or "\xc3", and ORPHAN_EXCLUDE would not see them
-    env = dict(os.environ)
-    if not re.search("utf-?8", env.get("LC_ALL") or env.get("LC_CTYPE") or env.get("LANG") or "", re.I):
-        env["LC_ALL"] = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
+    # always UTF-8: with no language, as in cron, or one that is not installed, ps and lsof do not write accents as they are
+    env = dict(os.environ, LC_ALL="en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8")
     return subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace", env=env, **kw).stdout
 
 
@@ -126,6 +124,17 @@ def name_matches(comm, names):
     return any(c == n.lower() or re.fullmatch(re.escape(n.lower()) + r"[0-9][0-9.]*", c) for n in names)
 
 
+def whole_command(p):
+    """Command of a process. "" if it cannot be read. Linux gives it in /proc as it is; ps depends on the language."""
+    try:
+        with open("/proc/%d/cmdline" % p["pid"], "rb") as fh:
+            return re.sub(r"[\x00-\x1f\x7f]", " ", fh.read().decode(errors="replace")).strip()
+    except FileNotFoundError:  # macOS
+        return p["cmd"]
+    except OSError:
+        return ""
+
+
 def cwd_of(pid):
     """Working folder of a process. "" if it cannot be read."""
     try:  # Linux
@@ -153,7 +162,7 @@ def is_service_env(pid):
 
 
 def classify(procs, launchd=frozenset(), age_min=30, names=None, exclude=None,
-             cwd_fn=cwd_of, service_fn=is_service_env, me=None, uid=None, all_users=False, doubts=None):
+             cwd_fn=cwd_of, service_fn=is_service_env, cmd_fn=whole_command, me=None, uid=None, all_users=False, doubts=None):
     """Return a list of (process, reason) orphan candidates.
     What cannot be known for certain is never a candidate: it is added to doubts as (pid, reason)."""
     doubts = [] if doubts is None else doubts
@@ -180,14 +189,17 @@ def classify(procs, launchd=frozenset(), age_min=30, names=None, exclude=None,
         env = service_fn(p["pid"])
         if env:
             continue
-        cwd = cwd_fn(p["pid"])
-        if any(excl.search(nfc(s)) for s in (p["cmd"], cwd, re.sub(r" \(deleted\)$", "", cwd))):
+        cwd, cmd = cwd_fn(p["pid"]), cmd_fn(p)
+        if any(excl.search(nfc(s)) for s in (p["cmd"], cmd, cwd, re.sub(r" \(deleted\)$", "", cwd))):
             continue
         if named is None:
             doubts.append((p["pid"], "its name may be on the list, but its program file does not confirm it"))
             continue
         if service is None or env is None:
             doubts.append((p["pid"], "it may be a service: launchctl or ps does not answer"))
+            continue
+        if not cmd:
+            doubts.append((p["pid"], "its command cannot be read, so ORPHAN_EXCLUDE cannot be checked"))
             continue
         if not cwd:
             doubts.append((p["pid"], "its folder cannot be read, so ORPHAN_EXCLUDE cannot be checked"))

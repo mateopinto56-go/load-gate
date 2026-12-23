@@ -390,7 +390,7 @@ class Orphans(unittest.TestCase):
     P = {"uid": os.getuid(), "pid": 10, "ppid": 1, "tty": "??", "age": 7200, "rss_mb": 100.0, "cpu": 0.0, "comm": "node", "cmd": "node server.js"}
 
     def classify(self, p, **kw):
-        base = dict(cwd_fn=lambda pid: "/work/app", service_fn=lambda pid: False, me=999)
+        base = dict(cwd_fn=lambda pid: "/work/app", service_fn=lambda pid: False, cmd_fn=lambda p: p["cmd"], me=999)
         base.update(kw)
         with mock.patch.object(orph, "own_name", return_value=p["comm"]):
             return orph.classify([p], **base)
@@ -683,7 +683,7 @@ class LongNames(unittest.TestCase):
         with mock.patch.object(orph, "in_systemd_service", side_effect=lambda pid: pid == 5), \
              mock.patch.object(orph, "own_name", side_effect=lambda pid: self.ROWS[pid][0]):
             return [p["pid"] for p, _ in orph.classify(procs, launchd={3}, service_fn=lambda pid: pid == 4, names=names,
-                                                       cwd_fn=lambda pid: "/srv/postgres" if pid == 6 else "/work", me=999)]
+                                                       cwd_fn=lambda pid: "/srv/postgres" if pid == 6 else "/work", cmd_fn=lambda p: p["cmd"], me=999)]
 
     def test_a_long_name_is_found_and_every_protection_still_applies(self):
         with mock.patch.dict(os.environ):
@@ -807,14 +807,27 @@ class Doubts(unittest.TestCase):
         with mock.patch.object(orph.subprocess, "run", side_effect=FileNotFoundError):  # Linux has no launchctl
             self.assertEqual(orph.launchd_pids(), set())
 
-    def test_an_exclusion_sees_the_end_of_a_long_command_and_its_accents(self):
-        c = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "x" * 300, "ma\u00f1ana"]); self.addCleanup(c.wait); self.addCleanup(c.kill)
-        env = {k: v for k, v in os.environ.items() if k not in ("LANG", "LC_ALL", "LC_CTYPE")}; env["COLUMNS"] = "80"
-        with mock.patch.dict(os.environ, env, clear=True):  # as in cron
-            limit, cmd = time.time() + 10, ""
-            while time.time() < limit and "time.sleep" not in cmd:
-                cmd = next((p["cmd"] for p in orph.list_processes() if p["pid"] == c.pid), "")
-        self.assertIn("ma\u00f1ana", cmd)
+    def test_ps_is_asked_for_whole_commands_in_utf8(self):
+        """Also without a language, as in cron, and with one that is not installed."""
+        for env in ({"LC_ALL": ""}, {"LC_ALL": "xx_XX.UTF-8"}, {"LC_ALL": "", "LC_CTYPE": "UTF-8"}):
+            with self.subTest(env), mock.patch.dict(os.environ, env), mock.patch.object(orph.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as ran:
+                orph.ps_lines("pid=,command=")
+                self.assertIn("-ww", ran.call_args[0][0]); self.assertIn(ran.call_args[1]["env"]["LC_ALL"], ("C.UTF-8", "en_US.UTF-8"))
+
+    def test_an_exclusion_sees_what_ps_cannot_write(self):
+        if not os.path.isdir("/proc/self"): self.skipTest("needs /proc")
+        c = subprocess.Popen(["sleep", "60"], env={"PATH": os.environ["PATH"]}); self.addCleanup(c.wait); self.addCleanup(c.kill)
+        c2 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "pi\u00f1ata"]); self.addCleanup(c2.wait); self.addCleanup(c2.kill)
+        rows = [(x.pid, "node", "node pi??ata") for x in (c, c2)]
+        with mock.patch.object(orph, "in_systemd_service", return_value=False):
+            self.assertEqual(self.scan(rows, exclude="pi\u00f1ata")[0], [c.pid])
+
+    def test_a_command_that_cannot_be_read_is_a_doubt(self):
+        with mock.patch("builtins.open", side_effect=PermissionError): self.assertEqual(orph.whole_command({"pid": self.PID, "cmd": "node"}), "")
+        doubts = []
+        with mock.patch.object(orph, "own_name", return_value="node"), mock.patch.object(orph, "in_systemd_service", return_value=False):
+            self.assertEqual(orph.classify([{**Orphans.P, "title": "node"}], names=["node"], me=999, cwd_fn=lambda pid: "/", service_fn=lambda pid: False, cmd_fn=lambda p: "", doubts=doubts), [])
+        self.assertIn("command", doubts[0][1])
 
 
 class ExampleConfig(unittest.TestCase):
@@ -882,7 +895,7 @@ class ProcessListing(unittest.TestCase):
         for own, found in (("node helper", False), ("python3.12", False), ("node", True), ("node22", True), ("", False)):  # "": it cannot be read
             with self.subTest(own), mock.patch.object(orph.subprocess, "run", side_effect=fake_ps), mock.patch.object(orph, "own_name", return_value=own, create=True):
                 p, = orph.list_processes()
-                self.assertEqual(len(orph.classify([p], names=["node"], exclude="nothing", cwd_fn=lambda pid: "/", service_fn=lambda pid: False, all_users=True)), found)
+                self.assertEqual(len(orph.classify([p], names=["node"], exclude="nothing", cwd_fn=lambda pid: "/", service_fn=lambda pid: False, cmd_fn=lambda p: p["cmd"], all_users=True)), found)
 
 if __name__ == "__main__":
     unittest.main()
