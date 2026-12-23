@@ -10,7 +10,7 @@ Only processes of YOUR uid (unless --all-users) whose name matches the list exac
 listed either: a "left out" line on stderr says so.
 Exit codes: 0 ok; 1 --apply could not end a process; 2 usage error.
 """
-import argparse, json, math, os, re, shutil, signal, stat, subprocess, sys, time
+import argparse, json, math, os, re, shutil, signal, stat, subprocess, sys, time, unicodedata
 
 NAMES = "node,python,chrome-headless-shell,ffmpeg"
 EXCLUDE_DEFAULT = r"docker|colima|lima|postgres|mysql|redis"
@@ -159,7 +159,8 @@ def classify(procs, launchd=frozenset(), age_min=30, names=None, exclude=None,
     doubts = [] if doubts is None else doubts
     names = names or [n.strip() for n in (os.environ.get("ORPHAN_NAMES") or NAMES).split(",")]
     names = [n for n in names if n]  # "node,": nothing plus a version would match a program called 2.1.0
-    excl = re.compile(exclude or os.environ.get("ORPHAN_EXCLUDE") or EXCLUDE_DEFAULT, re.I)
+    nfc = lambda s: unicodedata.normalize("NFC", s)  # an accent can be one character or two; macOS takes both for the same folder
+    excl = re.compile(nfc(exclude or os.environ.get("ORPHAN_EXCLUDE") or EXCLUDE_DEFAULT), re.I)
     me = me or os.getpid()
     uid = os.getuid() if uid is None else uid
     res = []
@@ -180,7 +181,7 @@ def classify(procs, launchd=frozenset(), age_min=30, names=None, exclude=None,
         if env:
             continue
         cwd = cwd_fn(p["pid"])
-        if excl.search(p["cmd"]) or excl.search(cwd) or excl.search(re.sub(r" \(deleted\)$", "", cwd)):
+        if any(excl.search(nfc(s)) for s in (p["cmd"], cwd, re.sub(r" \(deleted\)$", "", cwd))):
             continue
         if named is None:
             doubts.append((p["pid"], "its name may be on the list, but its program file does not confirm it"))

@@ -732,6 +732,13 @@ class Doubts(unittest.TestCase):
         self.assertEqual(self.scan(self.NODE, exclude="/protected$", lsof="echo 'n/srv/protected (deleted)'"), ([], ""))
         self.assertEqual(self.scan(self.NODE, exclude="/protected$", lsof="echo 'n/srv/other (deleted)'")[0], [self.PID])
 
+    def test_an_accent_is_the_same_in_one_character_or_in_two(self):
+        one, two = "ma\u00f1ana", "man\u0303ana"
+        for exclude, seen in ((one, two), (two, one)):
+            with self.subTest(ascii(exclude)):
+                self.assertEqual(self.scan(self.NODE, exclude=exclude, lsof="echo 'n/srv/%s'" % seen), ([], ""))
+                self.assertEqual(self.scan([(self.PID, "node", "node %s.js" % seen)], exclude=exclude), ([], ""))
+
     def test_lsof_is_found_with_the_path_of_cron(self):
         """cron on macOS uses PATH=/usr/bin:/bin, and lsof is in /usr/sbin. Without /proc here, so that it can also fail on Linux."""
         with mock.patch.object(orph.os, "readlink", side_effect=OSError), mock.patch.object(orph.shutil, "which", return_value=None), \
