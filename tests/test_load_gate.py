@@ -774,6 +774,15 @@ class Doubts(unittest.TestCase):
         with mock.patch.object(orph.subprocess, "run", side_effect=FileNotFoundError):  # Linux has no launchctl
             self.assertEqual(orph.launchd_pids(), set())
 
+    def test_an_exclusion_sees_the_end_of_a_long_command_and_its_accents(self):
+        c = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "x" * 300, "ma\u00f1ana"]); self.addCleanup(c.wait); self.addCleanup(c.kill)
+        env = {k: v for k, v in os.environ.items() if k not in ("LANG", "LC_ALL", "LC_CTYPE")}; env["COLUMNS"] = "80"
+        with mock.patch.dict(os.environ, env, clear=True):  # as in cron
+            limit, cmd = time.time() + 10, ""
+            while time.time() < limit and "time.sleep" not in cmd:
+                cmd = next((p["cmd"] for p in orph.list_processes() if p["pid"] == c.pid), "")
+        self.assertIn("ma\u00f1ana", cmd)
+
 
 class ExampleConfig(unittest.TestCase):
     def test_example_loads_in_sh_without_running_anything(self):

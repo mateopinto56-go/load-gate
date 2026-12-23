@@ -28,11 +28,15 @@ def parse_etime(s):
 
 def output(argv, **kw):
     """What a program prints. A name or an argument may not be UTF-8: that must not stop the scan or lift a protection."""
-    return subprocess.run(argv, capture_output=True, text=True, errors="replace", **kw).stdout
+    # cron sets no language: without one, ps and lsof write accents as "?" or "\\xc3", and ORPHAN_EXCLUDE would not see them
+    env = dict(os.environ)
+    if not re.search("utf-?8", env.get("LC_ALL") or env.get("LC_CTYPE") or env.get("LANG") or "", re.I):
+        env["LC_ALL"] = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
+    return subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace", env=env, **kw).stdout
 
 
 def ps_lines(fields):
-    return output(["ps", "-axo", fields]).splitlines()
+    return output(["ps", "-ww", "-axo", fields]).splitlines()  # -ww: whole commands, even if COLUMNS is set
 
 
 def own_name(pid):
