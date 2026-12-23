@@ -138,6 +138,22 @@ class Cli(unittest.TestCase):
         r = run("run", "--class", "demo", "--no-gate", "--timeout", "1", "--", "echo", "in", env={"LOAD_GATE_DIR": d})
         self.assertEqual((r.returncode, r.stdout), (0, "in\n"), r.stderr)
 
+    def test_a_job_that_waits_with_version_0_1_0_keeps_its_turn(self):
+        d = tempfile.mkdtemp(); q = Path(d, "queue", "demo"); q.mkdir(parents=True)
+        Path(d, "slots", "demo").mkdir(parents=True)  # status lists a class of your own once it has had a slot
+        old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "/opt/bin/load-gate", "run", "--class", "demo"])
+        try:
+            time.sleep(0.5)
+            ticket = q / ("1.000000-%d.json" % old.pid)  # that version does not lock it
+            ticket.write_text(json.dumps({"pid": old.pid, "project": "old", "ts": 1.0, "cmd": "npm test"}))
+            self.assertIn("QUEUED #1 pid=%d" % old.pid, run("status", env={"LOAD_GATE_DIR": d}).stdout)
+            job = ("run", "--class", "demo", "--no-gate", "--timeout", "1", "--", "true")
+            r = run(*job, env={"LOAD_GATE_DIR": d})
+            self.assertEqual(r.returncode, 75, r.stderr); self.assertIn("position 2 of 2", r.stderr); self.assertTrue(ticket.exists())
+        finally:
+            old.kill(); old.wait()
+        self.assertEqual(run(*job, env={"LOAD_GATE_DIR": d}).returncode, 0); self.assertFalse(ticket.exists())
+
     def test_a_waiting_job_keeps_its_ticket(self):
         env = {"LOAD_GATE_DIR": tempfile.mkdtemp()}
         cmd = [sys.executable, str(BIN / "load-gate"), "run", "--class", "demo", "--no-gate", "--"]

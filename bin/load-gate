@@ -91,6 +91,15 @@ def gate(min_free=None, load_factor=None, free=None, load=None, ncpu=None):
     return None
 
 
+def waits_without_lock(pid):
+    """True for a job that waits with v0.1.0, which did not lock its ticket: the pid is alive and still a load-gate."""
+    try:
+        out = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "command="], capture_output=True, text=True, errors="replace").stdout
+    except OSError:
+        return False
+    return bool(re.search(r"load-gate\s+run\b", out))
+
+
 def tickets(sd, cls):
     d = os.path.join(sd, "queue", cls)
     os.makedirs(d, exist_ok=True)
@@ -107,7 +116,7 @@ def tickets(sd, cls):
                 t = json.load(fh)
         except Exception:
             continue
-        if dead:
+        if dead and not (isinstance(t, dict) and waits_without_lock(t.get("pid"))):
             try:
                 os.unlink(p)
             except OSError:
