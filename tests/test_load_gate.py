@@ -765,6 +765,12 @@ class Doubts(unittest.TestCase):
                            ("python", "Python"), ("python3", "python3.12"), ("/usr/bin/ffmpeg", "ffmpeg")):
             with self.subTest(title): self.assertEqual(self.scan([(self.PID, title, title + " x")], own=own), ([self.PID], ""))
 
+    def test_an_empty_entry_in_the_names_matches_nothing(self):
+        for names in ("node,", ",node", "node, ,ffmpeg"):
+            for title in ("2.1.0", "/Users/a/.local/share/tool/versions/2.1.0"):
+                with self.subTest(names, title=title): self.assertEqual(self.scan([(self.PID, title, title + " x")], own="2.1.0", names=names), ([], ""))
+            self.assertEqual(self.scan(self.NODE, names=names)[0], [self.PID])
+
     def test_a_short_name_is_checked_too(self):
         """A shell script called ffmpeg, a title of just "node", or one that ends in /node."""
         for title, own in (("ffmpeg", "bash"), ("python", "bash"), ("node", "perl"), ("cache:/srv/node", "redis-server"), ("node", ""), ("/bin/node", "")):

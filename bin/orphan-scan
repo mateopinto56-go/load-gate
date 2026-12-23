@@ -158,6 +158,7 @@ def classify(procs, launchd=frozenset(), age_min=30, names=None, exclude=None,
     What cannot be known for certain is never a candidate: it is added to doubts as (pid, reason)."""
     doubts = [] if doubts is None else doubts
     names = names or [n.strip() for n in (os.environ.get("ORPHAN_NAMES") or NAMES).split(",")]
+    names = [n for n in names if n]  # "node,": nothing plus a version would match a program called 2.1.0
     excl = re.compile(exclude or os.environ.get("ORPHAN_EXCLUDE") or EXCLUDE_DEFAULT, re.I)
     me = me or os.getpid()
     uid = os.getuid() if uid is None else uid
