@@ -895,7 +895,7 @@ class ProcessListing(unittest.TestCase):
                 only = lambda fields: orph.output(["ps", "-ww", "-p", str(c.pid), "-o", fields]).splitlines()  # this child, not the whole machine
                 while time.time() < limit and not p.get("cmd", "").startswith(title):
                     with mock.patch.object(orph, "ps_lines", only): p = next(iter(orph.list_processes()), {})
-                with self.subTest(title):
+                with self.subTest(title), mock.patch.object(orph, "in_systemd_service", return_value=False):  # GitHub runs its jobs inside one
                     found = orph.classify([{**p, "ppid": 1, "tty": "?", "age": 7200}], names=["node"], exclude="nothing", cwd_fn=lambda pid: "/", service_fn=lambda pid: False)
                     self.assertEqual(len(found), 1, p)
             finally:
