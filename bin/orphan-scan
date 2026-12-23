@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """orphan-scan: find orphaned processes (parent PID 1, no TTY, old). DRY RUN by default.
 
-Environment: ORPHAN_AGE_MIN (30), ORPHAN_NAMES (comma list of process-name prefixes),
+Environment: ORPHAN_AGE_MIN (30), ORPHAN_NAMES (comma list of process names),
 ORPHAN_EXCLUDE (regex matched against command and cwd), ORPHAN_LOG (TSV), ORPHAN_KILL_WAIT (10).
+An empty ORPHAN_NAMES or ORPHAN_EXCLUDE means the default.
 Only processes of YOUR uid (unless --all-users) whose name matches the list exactly, or with a version suffix
 (python3, python3.11), are considered. On Linux, processes whose /proc/PID/cgroup contains ".service" (systemd) are skipped. Service-managed processes
-(launchd on macOS) and excluded ones are never listed.
+(launchd on macOS) and excluded ones are never listed. The program file must have the name too: a script counts as
+its interpreter. A process whose name, command, folder or service cannot be checked is not listed either: a "left out"
+line on stderr says so.
+Exit codes: 0 ok; 1 --apply could not end a process; 2 usage error.
 """
-import argparse, math, os, re, signal, subprocess, sys, time
+import argparse, json, math, os, re, shutil, signal, stat, subprocess, sys, time, unicodedata
 
 NAMES = "node,python,chrome-headless-shell,ffmpeg"
 EXCLUDE_DEFAULT = r"docker|colima|lima|postgres|mysql|redis"
@@ -24,34 +28,100 @@ def parse_etime(s):
     return d * 86400 + p[0] * 3600 + p[1] * 60 + p[2]
 
 
+def output(argv, **kw):
+    """What a program prints. A name or an argument may not be UTF-8: that must not stop the scan or lift a protection."""
+    # always UTF-8: with no language, as in cron, or one that is not installed, ps and lsof do not write accents as they are
+    env = dict(os.environ, LC_ALL="en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8")
+    return subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace", env=env, **kw).stdout
+
+
+def ps_lines(fields):
+    return output(["ps", "-ww", "-axo", fields]).splitlines()  # -ww: whole commands, even if COLUMNS is set
+
+
+def lsof(pid, what):
+    """Paths that a process has as "cwd" (its folder) or "txt" (its program). [] if they cannot be read."""
+    try:  # cron on macOS has PATH=/usr/bin:/bin, without the folder of lsof
+        out = output([shutil.which("lsof") or "/usr/sbin/lsof", "-a", "-p", str(pid), "-d", what, "-Fn"], timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    # not "n/proc/10/cwd (readlink: Permission denied)"
+    return [line[1:] for line in out.splitlines() if line.startswith("n/") and not line.startswith("n/proc/")]
+
+
+def own_name(pid):
+    """Name of the program file, which a process cannot change by setting a title. "" if it cannot be read."""
+    if os.path.isdir("/proc/self"):  # Linux
+        try:
+            return re.sub(r" \(deleted\)$", "", os.path.basename(os.readlink("/proc/%d/exe" % pid)))
+        except OSError:
+            return ""
+    try:
+        own = output(["ps", "-p", str(pid), "-o", "ucomm="], timeout=10).strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if len(own) < 16:
+        return own
+    # macOS keeps only 16 characters there; the whole name is in the first program file that lsof lists
+    return next((n for n in map(os.path.basename, lsof(pid, "txt")) if n.startswith(own)), "")
+
+
+def same_program(name, own):
+    """True if name is the one of the program file, without counting the version (python3, python3.11)."""
+    name, own = name.lower(), own.lower()
+    if len(name) == 15 and own.startswith(name):  # ORPHAN_NAMES may have a name as Linux cuts it
+        return True
+    return bool(own) and re.sub(r"[0-9.]*$", "", name) == re.sub(r"[0-9.]*$", "", own)
+
+
+def is_named(p, names):
+    """True if a process has one of the names, False if not, None if it may have it but its program file does not confirm it."""
+    title = p.get("title", p["comm"])
+    first = title.split(None, 1)[0]
+    program = os.path.basename(p["cmd"].split(None, 1)[0])
+    maybe = [os.path.basename(first)]  # "node", or a title: "node (vitest 1)". "supervisor of /srv/bin/node" is not node
+    if title.startswith("/"):  # a path may have spaces
+        maybe.append(p["comm"])
+    if len(title) == 15 and program.startswith(title):  # Linux keeps only 15 characters of the name
+        maybe.append(program)
+    maybe = [n for n in maybe if name_matches(n, names)]
+    if not maybe:
+        return False
+    own = own_name(p["pid"])
+    return True if any(same_program(n, own) for n in maybe) else None
+
+
 def list_processes():
-    out = subprocess.run(["ps", "-axo", "uid=,pid=,ppid=,tty=,etime=,rss=,pcpu=,comm=,command="],
-                         capture_output=True, text=True).stdout
+    # comm can contain spaces (macOS prints the full path), so it gets its own listing where it is the last column
+    comms = dict(x for x in (line.strip().split(None, 1) for line in ps_lines("pid=,comm=")) if len(x) == 2)
     res = []
-    for line in out.splitlines():
-        p = line.split(None, 8)
-        if len(p) < 9:
+    for line in ps_lines("uid=,pid=,ppid=,tty=,etime=,rss=,pcpu=,command="):
+        p = line.split(None, 7)
+        if len(p) < 8 or p[1] not in comms:
             continue
         try:
             res.append({"uid": int(p[0]), "pid": int(p[1]), "ppid": int(p[2]), "tty": p[3], "age": parse_etime(p[4]),
                         "rss_mb": int(p[5]) / 1024.0, "cpu": float(p[6].replace(",", ".")),
-                        "comm": os.path.basename(p[7]), "cmd": p[8]})
+                        "comm": os.path.basename(comms[p[1]]), "title": comms[p[1]], "cmd": p[7]})
         except ValueError:
             pass
     return res
 
 
 def launchd_pids():
+    """Pids that launchd manages. None if launchctl is there but does not answer."""
     s = set()
     try:
-        out = subprocess.run(["launchctl", "list"], capture_output=True, text=True, timeout=10).stdout
+        out = output(["launchctl", "list"], timeout=10)
         for line in out.splitlines()[1:]:
             p = line.split("\t")
             if p and p[0].isdigit():
                 s.add(int(p[0]))
+    except FileNotFoundError:  # Linux
+        return s
     except Exception:
-        pass
-    return s
+        return None
+    return s if out else None
 
 
 def in_systemd_service(pid):
@@ -69,33 +139,44 @@ def name_matches(comm, names):
     return any(c == n.lower() or re.fullmatch(re.escape(n.lower()) + r"[0-9][0-9.]*", c) for n in names)
 
 
-def cwd_of(pid):
+def whole_command(p):
+    """Command of a process. "" if it cannot be read. Linux gives it in /proc as it is; ps depends on the language."""
     try:
-        out = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
-                             capture_output=True, text=True, timeout=10).stdout
-        for line in out.splitlines():
-            if line.startswith("n"):
-                return line[1:]
-    except Exception:
-        pass
-    return ""
+        with open("/proc/%d/cmdline" % p["pid"], "rb") as fh:
+            return re.sub(r"[\x00-\x1f\x7f]", " ", fh.read().decode(errors="replace")).strip()
+    except FileNotFoundError:  # macOS
+        return p["cmd"]
+    except OSError:
+        return ""
+
+
+def cwd_of(pid):
+    """Working folder of a process. "" if it cannot be read."""
+    try:  # Linux
+        return os.fsencode(os.readlink("/proc/%d/cwd" % pid)).decode(errors="replace")
+    except OSError:
+        return next(iter(lsof(pid, "cwd")), "")
 
 
 def is_service_env(pid):
-    """XPC_SERVICE_NAME other than 0 in the environment means launched by launchd."""
+    """XPC_SERVICE_NAME other than 0 in the environment means launched by launchd. None if it cannot be read."""
     try:
-        out = subprocess.run(["ps", "eww", "-p", str(pid)], capture_output=True, text=True, timeout=10).stdout
+        out = output(["ps", "eww", "-p", str(pid)], timeout=10)
         m = re.search(r"XPC_SERVICE_NAME=(\S+)", out)
-        return bool(m and m.group(1) not in ("0", ""))
+        return bool(m and m.group(1) not in ("0", "")) if out.strip() else None
     except Exception:
-        return False
+        return None
 
 
 def classify(procs, launchd=frozenset(), age_min=30, names=None, exclude=None,
-             cwd_fn=cwd_of, service_fn=is_service_env, me=None, uid=None, all_users=False):
-    """Return a list of (process, reason) orphan candidates."""
-    names = names or [n.strip() for n in os.environ.get("ORPHAN_NAMES", NAMES).split(",")]
-    excl = re.compile(exclude or os.environ.get("ORPHAN_EXCLUDE", EXCLUDE_DEFAULT), re.I)
+             cwd_fn=cwd_of, service_fn=is_service_env, cmd_fn=whole_command, me=None, uid=None, all_users=False, doubts=None):
+    """Return a list of (process, reason) orphan candidates.
+    What cannot be known for certain is never a candidate: it is added to doubts as (pid, reason)."""
+    doubts = [] if doubts is None else doubts
+    names = names or [n.strip() for n in (os.environ.get("ORPHAN_NAMES") or NAMES).split(",")]
+    names = [n for n in names if n]  # "node,": nothing plus a version would match a program called 2.1.0
+    nfc = lambda s: unicodedata.normalize("NFC", s)  # an accent can be one character or two; macOS takes both for the same folder
+    excl = re.compile(nfc(exclude or os.environ.get("ORPHAN_EXCLUDE") or EXCLUDE_DEFAULT), re.I)
     me = me or os.getpid()
     uid = os.getuid() if uid is None else uid
     res = []
@@ -106,12 +187,29 @@ def classify(procs, launchd=frozenset(), age_min=30, names=None, exclude=None,
             continue
         if not all_users and p.get("uid", uid) != uid:
             continue
-        if not name_matches(p["comm"], names):
+        named = is_named(p, names)
+        if named is False:
             continue
-        if p["pid"] in launchd or service_fn(p["pid"]) or in_systemd_service(p["pid"]):
+        service = None if launchd is None else p["pid"] in launchd
+        if service or in_systemd_service(p["pid"]):
             continue
-        cwd = cwd_fn(p["pid"])
-        if excl.search(p["cmd"]) or excl.search(cwd):
+        env = service_fn(p["pid"])
+        if env:
+            continue
+        cwd, cmd = cwd_fn(p["pid"]), cmd_fn(p)
+        if any(excl.search(nfc(s)) for s in (p["cmd"], cmd, cwd, re.sub(r" \(deleted\)$", "", cwd))):
+            continue
+        if named is None:
+            doubts.append((p["pid"], "its name may be on the list, but its program file does not confirm it"))
+            continue
+        if service is None or env is None:
+            doubts.append((p["pid"], "it may be a service: launchctl or ps does not answer"))
+            continue
+        if not cmd:
+            doubts.append((p["pid"], "its command cannot be read, so ORPHAN_EXCLUDE cannot be checked"))
+            continue
+        if not cwd:
+            doubts.append((p["pid"], "its folder cannot be read, so ORPHAN_EXCLUDE cannot be checked"))
             continue
         res.append((dict(p, cwd=cwd), "PPID=1, no TTY, %d min, not a service, not excluded" % (p["age"] // 60)))
     return res
@@ -137,6 +235,37 @@ def _alive(pid):
     return bool(st) and not st.startswith("Z")
 
 
+def identity(pid):
+    """Start time, parent and command of a process, to tell it from a later one with the same pid.
+    "" if it is gone or has already finished."""
+    start, fields = "", "stat=,ppid=,lstart=,command="
+    try:
+        with open("/proc/%d/stat" % pid) as fh:  # Linux: exact ticks; lstart can move by a second there
+            start, fields = fh.read().rsplit(")", 1)[1].split()[19], "stat=,ppid=,command="
+    except OSError:
+        pass
+    # fixed language and time zone: the list may be written in a terminal and read by another program
+    out = subprocess.run(["ps", "-ww", "-o", fields, "-p", str(pid)], capture_output=True, text=True, errors="replace",
+                         env=dict(os.environ, LC_ALL="C", TZ="UTC")).stdout.split()
+    return " ".join([start] + out[1:]).strip() if out and not out[0].startswith("Z") else ""
+
+
+def started(ident):
+    """The start time inside an identity: with the pid, it tells a process from a later one, whatever its command."""
+    words = ident.split()
+    return words[1:6] if words[1:2] and words[1].isalpha() else words[:1]  # ps: ppid, then "Tue Dec 22 10:00:00 2026"; Linux: ticks first
+
+
+def read_list(name):
+    """{pid: identity} from a reviewed list."""
+    with open(name) as fh:
+        rows = json.load(fh)
+    if not isinstance(rows, list) or not all(isinstance(r, dict) and isinstance(r.get("pid"), int)
+                                             and isinstance(r.get("id"), str) and r["id"] for r in rows):
+        raise ValueError("not a list written by orphan-scan --list")
+    return {r["pid"]: r["id"] for r in rows}
+
+
 def apply(items, wait=None, log=None):
     if wait is None:
         try:
@@ -155,7 +284,10 @@ def apply(items, wait=None, log=None):
         for p, _ in items:
             v = current.get(p["pid"])
             base = (time.strftime("%F %T"), p["pid"], p["cmd"][:150].replace("\t", " "), p["age"], p["rss_mb"], p["cpu"])
-            if not v or v["cmd"] != p["cmd"] or v["ppid"] != 1:
+            now = identity(p["pid"]) if p.get("id") else ""
+            if not v or v["cmd"] != p["cmd"] or v["ppid"] != 1 or not now or now != p["id"]:
+                if now and started(now) == started(p["id"]):
+                    p["result"] = "changed its command"
                 f.write("%s\t%d\t%s\t%d\t%.0f\t%.1f\t-\tskipped (changed or gone)\n" % base)
                 continue
             sig, res = "SIGTERM", "terminated"
@@ -165,21 +297,33 @@ def apply(items, wait=None, log=None):
                 while time.time() - t < wait and _alive(p["pid"]):
                     time.sleep(0.5)
                 if _alive(p["pid"]):
-                    os.kill(p["pid"], signal.SIGKILL)
-                    sig, res = "SIGTERM+SIGKILL", "forced"
+                    if started(identity(p["pid"])) == started(p["id"]):  # its command may change while it closes
+                        os.kill(p["pid"], signal.SIGKILL)
+                        sig, res = "SIGTERM+SIGKILL", "forced"
+                        t = time.time()
+                        while _alive(p["pid"]) and time.time() - t < 2:
+                            time.sleep(0.05)
+                        if _alive(p["pid"]):
+                            res = "still running"
+                    else:
+                        res = "not forced (changed after SIGTERM)"
             except ProcessLookupError:
                 pass
             except PermissionError:
                 res = "no permission"
+            p["result"] = res
             f.write("%s\t%d\t%s\t%d\t%.0f\t%.1f\t%s\t%s\n" % (base + (sig, res)))
     return log
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="orphan-scan")
-    ap.add_argument("--apply", action="store_true", help="SIGTERM (then SIGKILL after the wait) to the listed processes")
+    ap = argparse.ArgumentParser(prog="orphan-scan", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--apply", action="store_true", help="SIGTERM (then SIGKILL after the wait) to the processes in --list. "
+                    "Needs --list. In cron or launchd: orphan-scan --list FILE && orphan-scan --apply --list FILE")
+    ap.add_argument("--list", metavar="FILE", help="dry run: write the list to FILE. With --apply: act only on the processes in FILE "
+                    "that are still the same (pid, start time and command). Remove from FILE the ones you want to keep")
     ap.add_argument("--all-users", action="store_true", help="also list processes of other users (default: only your own uid)")
-    ap.add_argument("--age-min", type=int, default=None)
+    ap.add_argument("--age-min", type=int, default=None, help="minimum age in minutes (default: ORPHAN_AGE_MIN or 30)")
     a = ap.parse_args(argv)
     try:
         if a.age_min is None:
@@ -188,6 +332,14 @@ def main(argv=None):
             raise ValueError
     except ValueError:
         ap.error("ORPHAN_AGE_MIN must be a whole number of minutes, 0 or more")
+    try:
+        excl = os.environ.get("ORPHAN_EXCLUDE") or EXCLUDE_DEFAULT
+        # matching \0, which no command line can hold, is not enough: "^(?!.*myproject)" does too, and it is a useful filter.
+        # What also matches at position 1 matches anywhere, unless it only looks for unusual characters, as "[^ -~]" does
+        if re.search(excl, "\0") and (re.compile(excl).match("\0\0", 1) and re.compile(excl).match("//", 1) or re.search(r"(?:^|(?<!\\)\|)[.*+?^$]*(?:\||$)", excl)):
+            ap.error("ORPHAN_EXCLUDE matches everything, so nothing would be listed (is a part of it empty, as in 'docker|', or only wildcards, as in '.*'?)")
+    except re.error as err:
+        ap.error("ORPHAN_EXCLUDE is not a valid regular expression: %s" % err)
     wait = None  # only --apply uses it; the dry-run listing must not depend on it
     if a.apply:
         try:
@@ -196,7 +348,36 @@ def main(argv=None):
                 raise ValueError
         except ValueError:
             ap.error("ORPHAN_KILL_WAIT must be a finite number of seconds, 0 or more")
-    items = classify(list_processes(), launchd_pids(), age_min=a.age_min, all_users=a.all_users)
+    reviewed = None
+    if a.apply:
+        if a.list is None:
+            ap.error("--apply needs a list: run orphan-scan --list FILE, check FILE, then orphan-scan --apply --list FILE")
+        try:
+            reviewed = read_list(a.list)
+        except (OSError, ValueError) as err:
+            ap.error("--list %s: %s" % (a.list, err))
+    doubts = []
+    items = classify(list_processes(), launchd_pids(), age_min=a.age_min, all_users=a.all_users, doubts=doubts)
+    for pid, why in doubts:
+        print("left out %d: %s" % (pid, why), file=sys.stderr)
+    for p, _ in items:
+        p["id"] = identity(p["pid"])
+    if reviewed is not None:
+        found = len(items)
+        items = [(p, r) for p, r in items if p["id"] and reviewed.get(p["pid"]) == p["id"]]
+        for pid in sorted(set(reviewed) - {p["pid"] for p, _ in items}):
+            print("skipped %d: gone, changed or no longer an orphan since the list was written, or left out by --age-min, --all-users or ORPHAN_* settings" % pid)
+        if found > len(items):
+            print("left alone: %d found now but not in the list as they are" % (found - len(items)))
+    elif a.list is not None:
+        rows = [{"pid": p["pid"], "id": p["id"], "cwd": p["cwd"], "reason": r} for p, r in items if p["id"]]
+        try:  # readable only by you: a command line can hold a password
+            with open(a.list, "w", opener=lambda path, flags: os.open(path, flags, 0o600)) as fh:
+                if stat.S_ISREG(os.fstat(fh.fileno()).st_mode):  # not a pipe or a terminal, as in --list /dev/stdout
+                    os.fchmod(fh.fileno(), 0o600)  # the file may have existed with other permissions
+                json.dump(rows, fh, indent=2)
+        except OSError as err:
+            ap.error("--list %s: %s" % (a.list, err.strerror))
     print("%-7s %-9s %7s %6s  %s" % ("PID", "AGE", "RAM_MB", "CPU%", "COMMAND / REASON"))
     for p, r in sorted(items, key=lambda x: -x[0]["rss_mb"]):
         print("%-7d %-9s %7.0f %6.1f  %s\n%s-> %s [cwd=%s]" % (
@@ -206,6 +387,11 @@ def main(argv=None):
         "APPLYING" if a.apply else "dry run, nothing is touched"))
     if a.apply and items:
         print("log:", apply(items, wait=wait))
+        left = [(p["result"], str(p["pid"])) for p, _ in items if p.get("result") in ("no permission", "still running", "changed its command")]
+        for why in sorted({w for w, _ in left}):
+            print("not ended, %s: %s" % (why, ", ".join(pid for w, pid in left if w == why)), file=sys.stderr)
+        if left:
+            return 1
     return 0
 
 

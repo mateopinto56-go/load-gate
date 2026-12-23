@@ -5,19 +5,17 @@
 Una cola global para trabajo pesado, para que varios agentes automáticos o tareas tipo CI que comparten una máquina no la saturen. Sin dependencias.
 
 - `bin/load-gate`: ejecuta un comando dentro de una **clase** con nombre (`browser`, `tests`, `render`, `lighthouse` u otra). Las plazas son archivos `flock` (el kernel las libera si el proceso muere). La espera es justa: va primero el proyecto con menos plazas ocupadas y luego el más antiguo. Además debe estar abierta una puerta de carga y memoria libre.
-- `bin/orphan-scan`: lista procesos huérfanos (padre PID 1, sin TTY, antiguos, con una lista de nombres permitidos). **Simulación por defecto**; `--apply` envía SIGTERM, luego SIGKILL, y lo registra.
+- `bin/orphan-scan`: lista procesos huérfanos (padre PID 1, sin TTY, con 30 minutos o más si no cambias `--age-min`, con una lista de nombres permitidos). **Simulación por defecto**; `--apply` envía SIGTERM, luego SIGKILL, a los procesos de una lista que revisaste, y lo registra.
 - `plugin/load-gate-plugin.js`: plugin de [OpenCode](https://opencode.ai) que envuelve los comandos pesados en `load-gate` automáticamente.
-
-> **Problema conocido (22 de diciembre de 2026):** en macOS, `orphan-scan`, en la v0.1.0 y en `main`, no reconoce la mayoría de los procesos lanzados con su ruta completa, como `/opt/homebrew/bin/node`, así que `TOTAL: 0` no quiere decir que no haya huérfanos. También puede listar un programa que no está en la lista si su ruta lleva un espacio, por ejemplo `/tmp/node cosas/herramienta`, que lee como `node`. `--apply` lo terminaría: no uses `--apply` en macOS hasta que esté arreglado. Desde cron, en macOS, hay otro problema: allí no se encuentra `lsof`, así que `ORPHAN_EXCLUDE` no se compara con la carpeta de trabajo de cada proceso, y `--apply` puede terminar uno que excluiste por su carpeta.
 
 ## Instalación
 
 ```sh
-git clone <este repositorio> && cd load-gate && chmod +x bin/*
+git clone https://github.com/mateopinto56-go/load-gate.git && cd load-gate && chmod +x bin/*
 export PATH="$PWD/bin:$PATH"
 ```
 
-Python 3.8+ (macOS o Linux). El plugin necesita Node 20+. Configuración: `examples/load-gate.example.conf`.
+Python 3.8+ (macOS o Linux). El plugin necesita Node 20.19+ o 22.7+. Configuración: `examples/load-gate.example.conf`.
 
 ## Lo instalamos por ti
 
@@ -34,18 +32,35 @@ Cuéntanos qué usas hoy y te respondemos con alcance y plazo antes de empezar: 
 ```sh
 load-gate run --class tests -- npm test
 load-gate status
-load-gate shim ~/.load-gate-shims && export PATH=~/.load-gate-shims:$PATH   # envuelve vitest, playwright, lighthouse...
-orphan-scan                 # simulación
-orphan-scan --apply         # termina lo que listó
+load-gate shim ~/.load-gate-shims && export PATH=~/.load-gate-shims:$PATH
+orphan-scan --list orphans.json
 ```
 
-Códigos de salida: el del propio comando; `75` si se agotó la espera de una plaza; `127` si no se pudo arrancar. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
+`orphan-scan` solo lista. Abre `orphans.json` y quita los procesos que quieras conservar. Después:
+
+```sh
+orphan-scan --apply --list orphans.json
+```
+
+Solo termina los procesos de ese archivo que siguen siendo los mismos: mismo pid, hora de inicio y comando. Si un proceso cambió, u otro ocupa ahora su pid, no lo toca y lo dice. Si no pudo terminar alguno (sin permiso, o sigue en marcha), dice cuál y sale con 1. `--apply` a secas ya no funciona: sin `--list` sale con 2 y no termina nada. En cron o launchd, encadena las dos órdenes (ahí nadie revisa la lista). No leen la configuración de tu terminal, así que pon también `ORPHAN_EXCLUDE` y las demás variables `ORPHAN_*` en el crontab o en el archivo de launchd:
+
+```sh
+orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"
+```
+
+La v0.1.0 no veía la mayoría de los programas lanzados con su ruta completa en macOS, como `/opt/homebrew/bin/node`, ni los de nombre de más de 15 caracteres, como `chrome-headless-shell`, en Linux. Ahora salen, así que la lista puede ser más larga: léela una vez antes de poner la orden encadenada en cron. La v0.1.0 también podía listar un programa que no está en la lista de nombres si su ruta llevaba un espacio: leía `/tmp/node cosas/herramienta` como `node`. Ahora ese programa queda fuera. Desde cron en macOS, la v0.1.0 no encontraba `lsof`, así que no hacía caso de las exclusiones por carpeta. Si usas la v0.1.0 en macOS, actualiza antes de usar `--apply`.
+
+`shim` envuelve vitest, playwright, lighthouse y chrome-headless-shell.
+
+> **Problema conocido:** `load-gate shim CARPETA` escribe encima de los archivos que ya tengan esos nombres, también a través de un enlace: dale una carpeta nueva. El arreglo es la propuesta [#28](https://github.com/mateopinto56-go/load-gate/pull/28) de @mwc0 y está en camino.
+
+Códigos de salida: el del propio comando; `75` si se agotó la espera de una plaza (una hora por defecto; se cambia con `--timeout SEGUNDOS` o `LOAD_GATE_TIMEOUT`, y `0` espera sin límite); `127` si no se pudo arrancar. Las señales se pasan al comando, salvo un SIGINT en primer plano de una terminal: ahí Ctrl-C ya le ha llegado. Para pararlo desde otra terminal, manda SIGTERM (`kill PID`), no `kill -INT`. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
 
 Plugin de OpenCode: añade `plugin/load-gate-plugin.js` a tu configuración. Variables: `LOAD_GATE_BIN` (ruta del ejecutable), `LOAD_GATE_OFF` (desactiva plugin y shims cuando el valor es `1`/`true`/`yes`/`on`, sin distinguir mayúsculas; `0` o vacío mantienen el gate activo), `LOAD_GATE_EXCLUDE_DIRS` (prefijos separados por dos puntos que nunca se envuelven).
 
 ## Límites
 
-El clasificador del plugin es una expresión regular sobre el texto del comando, no un monitor de procesos: los comandos lanzados de forma indirecta (scripts, `make`) no se envuelven salvo que la herramienta interna se llame mediante un shim. `orphan-scan` usa `ps`, `lsof` y (en macOS) `launchctl`; revisa siempre la lista de la simulación antes de `--apply`. Por defecto solo considera procesos de **tu propio uid** (`--all-users` lo quita), compara nombres exactos o con sufijo de versión (`python3`, `python3.11`) y nunca por prefijo, y en Linux omite los procesos cuyo `/proc/PID/cgroup` contiene `.service` (gestionados por systemd).
+El clasificador del plugin es una expresión regular sobre el texto del comando, no un monitor de procesos: los comandos lanzados de forma indirecta (scripts, `make`) no se envuelven salvo que la herramienta interna se llame mediante un shim. `orphan-scan` usa `ps`, `lsof` y (en macOS) `launchctl`; revisa siempre la lista de la simulación antes de `--apply`. Un nombre solo cuenta si el archivo del programa también lo tiene: un script de shell llamado `ffmpeg` se ejecuta como `bash`, así que no es `ffmpeg`. Cuando no está seguro del nombre de un proceso, de su orden, de su carpeta o de si es un servicio, no lo lista, y lo dice en la salida de errores (`left out PID: ...`). Por defecto solo considera procesos de **tu propio uid** (`--all-users` lo quita), compara nombres exactos o con sufijo de versión (`python3`, `python3.11`) y nunca por prefijo, toma `ORPHAN_NAMES` u `ORPHAN_EXCLUDE` vacías como el valor de fábrica, y en Linux omite los procesos cuyo `/proc/PID/cgroup` contiene `.service` (gestionados por systemd).
 
 ## Pruebas
 

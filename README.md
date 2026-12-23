@@ -5,19 +5,17 @@ English | [Español](README.es.md)
 A global queue for heavy work, so that many automated agents or CI-like jobs sharing one machine do not saturate it. Zero dependencies.
 
 - `bin/load-gate`: run a command inside a named **class** (`browser`, `tests`, `render`, `lighthouse`, or any name). Slots are `flock` files (freed by the kernel if the process dies). Waiters are served fairly: the project holding the fewest slots goes first, then the oldest. A gate on load average and free memory must also be open.
-- `bin/orphan-scan`: lists orphaned processes (parent PID 1, no TTY, old, on an allow-list of names). **Dry run by default**; `--apply` sends SIGTERM, then SIGKILL, and logs it.
+- `bin/orphan-scan`: lists orphaned processes (parent PID 1, no TTY, at least 30 minutes old unless you change `--age-min`, on an allow-list of names). **Dry run by default**; `--apply` sends SIGTERM, then SIGKILL, to the processes in a list you reviewed, and logs it.
 - `plugin/load-gate-plugin.js`: an [OpenCode](https://opencode.ai) plugin that wraps heavy shell commands in `load-gate` automatically.
-
-> **Known problem (22 December 2026):** on macOS, `orphan-scan` in v0.1.0 and in `main` does not recognize most processes started by their full path, such as `/opt/homebrew/bin/node`, so `TOTAL: 0` does not mean that there are no orphans. It can also list a program that is not on the list when its path has a space, for example `/tmp/node things/tool`, which it reads as `node`. `--apply` would terminate it: do not use `--apply` on macOS until this is fixed. From cron on macOS there is one more problem: `lsof` is not found there, so `ORPHAN_EXCLUDE` is not checked against the working folder of each process, and `--apply` can terminate one that you excluded by folder.
 
 ## Install
 
 ```sh
-git clone <this repo> && cd load-gate && chmod +x bin/*
+git clone https://github.com/mateopinto56-go/load-gate.git && cd load-gate && chmod +x bin/*
 export PATH="$PWD/bin:$PATH"
 ```
 
-Python 3.8+ (macOS or Linux). The plugin needs Node 20+. Configuration: `examples/load-gate.example.conf`.
+Python 3.8+ (macOS or Linux). The plugin needs Node 20.19+ or 22.7+. Configuration: `examples/load-gate.example.conf`.
 
 ## We install it for you
 
@@ -34,18 +32,35 @@ Tell us what you run today and you get scope and timeline before any work starts
 ```sh
 load-gate run --class tests -- npm test
 load-gate status
-load-gate shim ~/.load-gate-shims && export PATH=~/.load-gate-shims:$PATH   # wrap vitest, playwright, lighthouse...
-orphan-scan                 # dry run
-orphan-scan --apply         # terminate what it listed
+load-gate shim ~/.load-gate-shims && export PATH=~/.load-gate-shims:$PATH
+orphan-scan --list orphans.json
 ```
 
-Exit codes: the command's own; `75` if the wait for a slot timed out; `127` if it could not be started. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
+`orphan-scan` only lists. Open `orphans.json` and remove the processes you want to keep. Then:
+
+```sh
+orphan-scan --apply --list orphans.json
+```
+
+It only terminates processes in that file that are still the same: same pid, start time and command. If a process has changed, or another one has taken its pid, it is left alone and the output says so. If one could not be ended (no permission, or it is still running), it says which and exits with 1. `--apply` on its own no longer works: without `--list` it exits with 2 and ends nothing. In cron or launchd, chain the two commands (there nobody reviews the list). They do not read the settings of your shell, so set `ORPHAN_EXCLUDE` and the other `ORPHAN_*` variables in the crontab or the launchd file too:
+
+```sh
+orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"
+```
+
+v0.1.0 missed most programs started by their full path on macOS, such as `/opt/homebrew/bin/node`, and those with a name of more than 15 characters, such as `chrome-headless-shell`, on Linux. They are listed now, so the list can be longer: read it once before you put the chained command in cron. v0.1.0 could also list a program that is not on the list of names when its path had a space: it read `/tmp/node things/tool` as `node`. Now that program is left out. Run from cron on macOS, v0.1.0 did not find `lsof`, so it ignored exclusions by folder. If you use v0.1.0 on macOS, update before you use `--apply`.
+
+`shim` wraps vitest, playwright, lighthouse and chrome-headless-shell.
+
+> **Known problem:** `load-gate shim DIR` writes over the files that already have those names, also through a link: give it a new folder. The fix is [#28](https://github.com/mateopinto56-go/load-gate/pull/28) by @mwc0, and it is on its way.
+
+Exit codes: the command's own; `75` if the wait for a slot timed out (one hour by default; change it with `--timeout SECONDS` or `LOAD_GATE_TIMEOUT`, `0` waits without a limit); `127` if it could not be started. Signals are passed on to the command, except a SIGINT in the foreground of a terminal: Ctrl-C has already reached the command there. To stop it from another terminal, send SIGTERM (`kill PID`), not `kill -INT`. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
 
 OpenCode plugin: add `plugin/load-gate-plugin.js` to your OpenCode config. Environment: `LOAD_GATE_BIN` (path to the executable), `LOAD_GATE_OFF` (disable the plugin and shims when the value is `1`/`true`/`yes`/`on`, case-insensitive; `0` or an empty value keeps the gate on), `LOAD_GATE_EXCLUDE_DIRS` (colon-separated prefixes never wrapped).
 
 ## Limits
 
-The classifier of the plugin is a regex over the command text, not a process monitor: commands launched indirectly (scripts, `make`) are not wrapped unless the tool inside is called through a shim. `orphan-scan` relies on `ps`, `lsof` and (macOS) `launchctl`; always review the dry-run list before `--apply`. By default it only considers processes of **your own uid** (`--all-users` lifts that), matches names exactly or with a version suffix (`python3`, `python3.11`) and never by prefix, and on Linux skips processes whose `/proc/PID/cgroup` contains `.service` (managed by systemd).
+The classifier of the plugin is a regex over the command text, not a process monitor: commands launched indirectly (scripts, `make`) are not wrapped unless the tool inside is called through a shim. `orphan-scan` relies on `ps`, `lsof` and (macOS) `launchctl`; always review the list before `--apply`. A name only counts if the program file has it too: a shell script called `ffmpeg` runs as `bash`, so it is not `ffmpeg`. When it is not sure of the name of a process, of its command, of its folder or of whether it is a service, it does not list it, and says so in the error output (`left out PID: ...`). By default it only considers processes of **your own uid** (`--all-users` lifts that), matches names exactly or with a version suffix (`python3`, `python3.11`) and never by prefix, takes an empty `ORPHAN_NAMES` or `ORPHAN_EXCLUDE` as the default, and on Linux skips processes whose `/proc/PID/cgroup` contains `.service` (managed by systemd).
 
 ## Tests
 
