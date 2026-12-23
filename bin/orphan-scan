@@ -9,7 +9,7 @@ Only processes of YOUR uid (unless --all-users) whose name matches the list exac
 (launchd on macOS) and excluded ones are never listed.
 Exit codes: 0 ok; 1 --apply could not end a process; 2 usage error.
 """
-import argparse, json, math, os, re, signal, stat, subprocess, sys, time
+import argparse, json, math, os, re, shutil, signal, stat, subprocess, sys, time
 
 NAMES = "node,python,chrome-headless-shell,ffmpeg"
 EXCLUDE_DEFAULT = r"docker|colima|lima|postgres|mysql|redis"
@@ -103,10 +103,15 @@ def name_matches(comm, names):
 
 
 def cwd_of(pid):
-    try:
-        out = output(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], timeout=10)
+    """Working folder of a process. "" if it cannot be read."""
+    try:  # Linux
+        return os.fsencode(os.readlink("/proc/%d/cwd" % pid)).decode(errors="replace")
+    except OSError:
+        pass
+    try:  # cron on macOS has PATH=/usr/bin:/bin, without the folder of lsof
+        out = output([shutil.which("lsof") or "/usr/sbin/lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], timeout=10)
         for line in out.splitlines():
-            if line.startswith("n"):
+            if line.startswith("n/") and not line.startswith("n/proc/"):  # "n/proc/10/cwd (readlink: Permission denied)"
                 return line[1:]
     except Exception:
         pass
@@ -124,8 +129,10 @@ def is_service_env(pid):
 
 
 def classify(procs, launchd=frozenset(), age_min=30, names=None, exclude=None,
-             cwd_fn=cwd_of, service_fn=is_service_env, me=None, uid=None, all_users=False):
-    """Return a list of (process, reason) orphan candidates."""
+             cwd_fn=cwd_of, service_fn=is_service_env, me=None, uid=None, all_users=False, doubts=None):
+    """Return a list of (process, reason) orphan candidates.
+    What cannot be known for certain is never a candidate: it is added to doubts as (pid, reason)."""
+    doubts = [] if doubts is None else doubts
     names = names or [n.strip() for n in (os.environ.get("ORPHAN_NAMES") or NAMES).split(",")]
     excl = re.compile(exclude or os.environ.get("ORPHAN_EXCLUDE") or EXCLUDE_DEFAULT, re.I)
     me = me or os.getpid()
@@ -143,7 +150,10 @@ def classify(procs, launchd=frozenset(), age_min=30, names=None, exclude=None,
         if p["pid"] in launchd or service_fn(p["pid"]) or in_systemd_service(p["pid"]):
             continue
         cwd = cwd_fn(p["pid"])
-        if excl.search(p["cmd"]) or excl.search(cwd):
+        if excl.search(p["cmd"]) or excl.search(cwd) or excl.search(re.sub(r" \(deleted\)$", "", cwd)):
+            continue
+        if not cwd:
+            doubts.append((p["pid"], "its folder cannot be read, so ORPHAN_EXCLUDE cannot be checked"))
             continue
         res.append((dict(p, cwd=cwd), "PPID=1, no TTY, %d min, not a service, not excluded" % (p["age"] // 60)))
     return res
@@ -290,7 +300,10 @@ def main(argv=None):
             reviewed = read_list(a.list)
         except (OSError, ValueError) as err:
             ap.error("--list %s: %s" % (a.list, err))
-    items = classify(list_processes(), launchd_pids(), age_min=a.age_min, all_users=a.all_users)
+    doubts = []
+    items = classify(list_processes(), launchd_pids(), age_min=a.age_min, all_users=a.all_users, doubts=doubts)
+    for pid, why in doubts:
+        print("left out %d: %s" % (pid, why), file=sys.stderr)
     for p, _ in items:
         p["id"] = identity(p["pid"])
     if reviewed is not None:

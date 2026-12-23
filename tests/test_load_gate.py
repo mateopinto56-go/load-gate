@@ -650,7 +650,7 @@ esac"""), ("lsof", r"printf 'p4242\nn/srv/docker/caf\351\n'"), ("launchctl", r"p
         with mock.patch.dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"]):
             with self.subTest("listing"): self.assertEqual([p["pid"] for p in orph.list_processes()], [4242])
             with self.subTest("service"): self.assertTrue(orph.is_service_env(4242))
-            with self.subTest("folder"): self.assertIn("docker", orph.cwd_of(4242))
+            with self.subTest("folder"): self.assertIn("docker", orph.cwd_of(2 ** 22 + 4242))  # no such pid in /proc
             with self.subTest("launchd"): self.assertEqual(orph.launchd_pids(), {77})
 
 
@@ -681,6 +681,58 @@ class LongNames(unittest.TestCase):
 
     def test_a_name_written_already_cut_still_works(self):
         self.assertEqual(self.found(["chrome-headless"]), [1, 7])
+
+
+class Doubts(unittest.TestCase):
+    """When the name, the folder or the service of a process is not certain, it is not listed, and the output says so.
+    ps, lsof and launchctl are fake here: no real process is looked at, and nothing is ever applied."""
+
+    def scan(self, rows, own=None, exclude="protected", path=None, **tools):
+        """Run main() over rows of (pid, comm, command) with fake tools; returns (pids listed, stderr)."""
+        d = Path(tempfile.mkdtemp())
+        listing = lambda f: "".join("printf '%%s\\n' '%s'\n" % f(*r) for r in rows)
+        bodies = {"ps": 'case "$*" in\n*ucomm=*) %s ;;\n*eww*) %s ;;\n*lstart*|*ppid=,command=*) echo S 1 5 x ;;\n*pid=,comm=) %s ;;\n*) %s ;;\nesac' % (
+                      tools.pop("ucomm", ":"), tools.pop("eww", "echo XPC_SERVICE_NAME=0"), listing(lambda p, c, _: "%d %s" % (p, c)),
+                      listing(lambda p, c, cmd: "%d %d 1 ?? 05:00:00 1024 0.0 %s" % (os.getuid(), p, cmd))),
+                  "lsof": "echo n/work", "launchctl": "echo PID"}
+        bodies.update(tools)
+        for name, body in bodies.items():
+            if body is not None:
+                (d / name).write_text("#!/bin/sh\n%s\n" % body); (d / name).chmod(0o755)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, PATH=str(d) + os.pathsep + (path or os.environ["PATH"]), ORPHAN_EXCLUDE=exclude, ORPHAN_AGE_MIN="30", ORPHAN_NAMES=""), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), contextlib.ExitStack() as st:
+            if own is not None: st.enter_context(mock.patch.object(orph, "own_name", side_effect=lambda pid: own))
+            self.assertEqual(orph.main([]), 0)
+        return [int(l.split()[0]) for l in out.getvalue().splitlines() if l.split()[0].isdigit()], err.getvalue()
+
+    PID = 2 ** 22 + 100  # no system gives this pid: /proc has nothing about it
+    NODE = [(PID, "node", "node server.js")]
+
+    def test_a_folder_that_cannot_be_read_is_a_doubt(self):
+        for what, lsof in (("fails", "exit 1"), ("says nothing", ":"), ("gives no path", "echo n"), ("is not allowed", "echo 'n/proc/10/cwd (readlink: Permission denied)'")):
+            with self.subTest(what):
+                found, err = self.scan(self.NODE, lsof=lsof)
+                self.assertEqual(found, []); self.assertIn("folder", err); self.assertIn(str(self.PID), err)
+        self.assertEqual(self.scan(self.NODE), ([self.PID], ""))
+        self.assertEqual(self.scan(self.NODE, lsof="echo n/srv/protected"), ([], ""))  # excluded: not a doubt
+        self.assertEqual(self.scan([(self.PID, "node", "node protected.js")], lsof="exit 1"), ([], ""))
+
+    def test_a_folder_that_takes_too_long_is_a_doubt(self):
+        with mock.patch.object(orph.subprocess, "run", side_effect=subprocess.TimeoutExpired("lsof", 10)):
+            self.assertEqual(orph.cwd_of(self.PID), "")
+
+    def test_a_folder_that_was_deleted_is_still_excluded_by_its_name(self):
+        self.assertEqual(self.scan(self.NODE, exclude="/protected$", lsof="echo 'n/srv/protected (deleted)'"), ([], ""))
+        self.assertEqual(self.scan(self.NODE, exclude="/protected$", lsof="echo 'n/srv/other (deleted)'")[0], [self.PID])
+
+    def test_the_folder_is_read_with_the_path_of_cron(self):
+        """cron on macOS uses PATH=/usr/bin:/bin, and lsof is in /usr/sbin."""
+        d = os.path.realpath(tempfile.mkdtemp())
+        c = subprocess.Popen(["sleep", "60"], cwd=d); self.addCleanup(c.wait); self.addCleanup(c.kill)
+        if not (os.path.isdir("/proc/self") or os.path.exists("/usr/sbin/lsof")): self.skipTest("needs /proc or lsof")
+        with mock.patch.dict(os.environ, PATH="/usr/bin:/bin"):
+            self.assertEqual(orph.cwd_of(c.pid), d)
 
 
 class ExampleConfig(unittest.TestCase):
@@ -735,7 +787,7 @@ class ProcessListing(unittest.TestCase):
                 while time.time() < limit and not p.get("cmd", "").startswith(title):
                     p = next((x for x in orph.list_processes() if x["pid"] == c.pid), {})
                 with self.subTest(title):
-                    found = orph.classify([{**p, "ppid": 1, "tty": "?", "age": 7200}], names=["node"], exclude="nothing", cwd_fn=lambda pid: "", service_fn=lambda pid: False)
+                    found = orph.classify([{**p, "ppid": 1, "tty": "?", "age": 7200}], names=["node"], exclude="nothing", cwd_fn=lambda pid: "/", service_fn=lambda pid: False)
                     self.assertEqual(len(found), 1, p)
             finally:
                 c.kill(); c.wait()
