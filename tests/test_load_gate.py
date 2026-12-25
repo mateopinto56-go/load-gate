@@ -444,8 +444,9 @@ class Orphans(unittest.TestCase):
 
     def test_in_systemd_service_reads_the_cgroup(self):
         for text, service in (("0::/system.slice/x.service\n", True), ("0::/user.slice/session-1.scope\n", False)):
-            with mock.patch("builtins.open", mock.mock_open(read_data=text)):
+            with mock.patch("builtins.open", mock.mock_open(read_data=text)) as op:
                 self.assertIs(orph.in_systemd_service(1), service, text)
+            op.assert_called_once_with("/proc/1/cgroup")
 
     def test_in_systemd_service_is_false_for_missing_pid(self):
         self.assertFalse(orph.in_systemd_service(2 ** 22 + 99))
