@@ -266,12 +266,7 @@ def read_list(name):
     return {r["pid"]: r["id"] for r in rows}
 
 
-def apply(items, wait=None, log=None):
-    if wait is None:
-        try:
-            wait = float(os.environ.get("ORPHAN_KILL_WAIT", 10))
-        except ValueError:
-            wait = 10.0
+def apply(items, wait, log=None):
     log = log or log_path()
     logdir = os.path.dirname(log)
     if logdir:

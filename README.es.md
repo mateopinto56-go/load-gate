@@ -11,7 +11,7 @@ Una cola global para trabajo pesado, para que varios agentes automáticos o tare
 ## Instalación
 
 ```sh
-git clone https://github.com/mateopinto56-go/load-gate.git && cd load-gate && chmod +x bin/*
+git clone https://github.com/mateopinto56-go/load-gate.git && cd load-gate
 export PATH="$PWD/bin:$PATH"
 ```
 
