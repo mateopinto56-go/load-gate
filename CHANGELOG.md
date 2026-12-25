@@ -1,0 +1,69 @@
+# Changelog
+
+What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
+
+## [v0.2.0](https://github.com/mateopinto56-go/load-gate/releases/tag/v0.2.0) - 2026-12-23
+
+Fixes `orphan-scan --apply`, which in v0.1.0 could end a process that you had not seen in the dry run. **This changes how you call it.**
+
+### What was wrong
+
+- `--apply` made the list again, so it could end a process that was not there when you reviewed it.
+- A program inside a folder with a space in its name, such as `/opt/python projects/bin/server`, was read as `python` and could be ended.
+- Run from cron on macOS, `orphan-scan` did not find `lsof`, so it ignored exclusions by folder: a process that you had excluded that way could be ended.
+- On macOS, most programs started by their full path, such as `/opt/homebrew/bin/node`, were not recognized, so `TOTAL: 0` did not mean that there were no orphans. On Linux, the same happened with names of more than 15 characters.
+- An empty `ORPHAN_EXCLUDE` hid every process. Now it means the default.
+- `ORPHAN_EXCLUDE` had no quotes in the example configuration. Loading the file ran `colima`, `postgres` and the other names as commands, and the setting was lost.
+- `LOAD_GATE_OFF=0` turned the shims off. Any value that was not empty did.
+- `LOAD_GATE_LOAD_FACTOR=nan` or `inf` let work start at any load, and `LOAD_GATE_MIN_FREE=nan` ignored low memory. `nan` as a timeout waited for ever.
+
+### What changes
+
+- `orphan-scan --list FILE` writes the list, and `--apply --list FILE` ends only the processes in it that are still the same: pid, start time and command. That is checked again before the first signal; before SIGKILL, only the pid and start time are, because some programs change their command while they close.
+- If a process could not be ended, `--apply` says which and exits with 1.
+- When `orphan-scan` cannot be sure of the name of a process, of its command, of its folder or of whether it is a service, it leaves it out and says so in the error output.
+- A name only counts if the program file has it too. A shell script called `ffmpeg` runs as `bash`, so it is no longer listed.
+- `orphan-scan` is slower on macOS, because it asks the system about each candidate. On a very busy Mac, with `--age-min` at 0, it took between 7 and 25 seconds; v0.1.0 took less than one.
+- `orphan-scan` refuses an `ORPHAN_EXCLUDE` that is not valid or that matches everything, such as `docker|`, and exits with 2. Before, `docker|` hid every process. It also refuses a few filters that are valid, such as `\D$` and `\W$`, with the same error, which says that they match everything: name what you want to leave out instead.
+- `--apply` without `--list` exits with 2 and ends nothing.
+- `LOAD_GATE_OFF` turns off the shims and the plugin only with `1`, `true`, `yes` or `on`.
+- `orphan-scan` refuses a wrong `ORPHAN_AGE_MIN`, and with `--apply` a wrong `ORPHAN_KILL_WAIT`, with a usage error.
+- A nested command that does not exist gives 127, and `status` works when the free memory cannot be read.
+- In `LOAD_GATE_LOAD_FACTOR` and `LOAD_GATE_MIN_FREE`, `nan` and `inf` now mean the default. `LOAD_GATE_TIMEOUT=nan` means 3600 seconds, and `--timeout nan` is a usage error.
+- `LOAD_GATE_SLOTS_*` is capped at 1000.
+- In the foreground of a terminal, `load-gate` no longer passes on a SIGINT, because Ctrl-C has already reached the command. To stop it from another terminal, use `kill PID`, not `kill -INT`.
+- A final slash in `LOAD_GATE_EXCLUDE_DIRS` now excludes the folder itself too.
+- You can update while jobs wait: the ones that wait with v0.1.0 keep their turn. The exception is a system where `ps` cannot run: there they can lose it, so let them finish first.
+- `--help` explains both programs, and says that `load-gate` waits one hour for a slot unless you change it.
+
+### What you need to do
+
+- In cron or launchd, replace `orphan-scan --apply` with `orphan-scan --list FILE && orphan-scan --apply --list FILE`. Read the list once first: it can be longer now, because programs in folders with spaces are found too.
+- cron and launchd do not read the settings of your shell. Set `ORPHAN_EXCLUDE` and the other `ORPHAN_*` variables there too.
+- If you put the name of a script in `ORPHAN_NAMES`, such as `gunicorn` on Linux, it is no longer found. Writing `python` instead finds every Python program, so read the list before you apply it.
+- If you copied the example configuration, put quotes around the value of `ORPHAN_EXCLUDE`.
+- Run `load-gate shim` again. Shims made with v0.1.0 keep the old behavior.
+- If you used `LOAD_GATE_LOAD_FACTOR=inf` to skip the load check, use a large number such as `1000`.
+
+### Known problem
+
+`load-gate shim DIR` writes over the files that already have those names, also through a link: give it a new folder. The fix is #28 by @mwc0, and it is on its way.
+
+Read the list before you apply it, and look at the `left out` lines: those processes keep running until you end them yourself.
+
+Thanks to @mwc0 for the checks of `ORPHAN_AGE_MIN` and `ORPHAN_KILL_WAIT`, the 127 exit code and the `status` fix, and to @caichinalu for making `LOAD_GATE_OFF` mean the same in the shims and the plugin.
+
+## [v0.1.0](https://github.com/mateopinto56-go/load-gate/releases/tag/v0.1.0) - 2026-12-11
+
+### What's Changed
+- Enable Dependabot and fix test command on Node 22 ([#1](https://github.com/mateopinto56-go/load-gate/pull/1))
+- Add CONTRIBUTING guide ([#5](https://github.com/mateopinto56-go/load-gate/pull/5))
+- fix(load-gate): exit 130 instead of a traceback on Ctrl-C while queued ([#18](https://github.com/mateopinto56-go/load-gate/pull/18))
+- fix(load-gate): shim finds the real tool when its PATH entry is not canonical ([#16](https://github.com/mateopinto56-go/load-gate/pull/16))
+- fix(orphan-scan): guard invalid ORPHAN_KILL_WAIT in apply ([#20](https://github.com/mateopinto56-go/load-gate/pull/20))
+- fix(plugin): only skip commands that invoke load-gate, not paths containing the name ([#14](https://github.com/mateopinto56-go/load-gate/pull/14))
+- fix(plugin): match LOAD_GATE_EXCLUDE_DIRS on path boundaries ([#12](https://github.com/mateopinto56-go/load-gate/pull/12))
+- chore(deps): bump actions/setup-python from 5 to 7 by dependabot[bot] ([#4](https://github.com/mateopinto56-go/load-gate/pull/4))
+- chore(deps): bump actions/checkout from 4 to 7 by dependabot[bot] ([#3](https://github.com/mateopinto56-go/load-gate/pull/3))
+- fix(orphan-scan): match ORPHAN_NAMES case-insensitively ([#26](https://github.com/mateopinto56-go/load-gate/pull/26))
+- docs: add FUNDING.yml and an install-for-you link ([#30](https://github.com/mateopinto56-go/load-gate/pull/30))
