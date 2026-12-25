@@ -381,9 +381,10 @@ class Orphans(unittest.TestCase):
         # mocked so a regression in the validation can never reach real processes
         with mock.patch.object(orph, "list_processes", return_value=[]) as lp, \
              mock.patch.object(orph, "launchd_pids", return_value=set()), \
-             mock.patch.object(orph, "apply") as ap:
+             mock.patch.object(orph, "apply") as ap, tempfile.NamedTemporaryFile("w") as lst:
+            lst.write("[]"); lst.flush()  # a good list: without one, --apply is a usage error anyway
             for bad in ("soon", "-1", "inf", "nan"):
-                self.assertEqual(self.main_with_env(["--apply"], ORPHAN_AGE_MIN="30", ORPHAN_KILL_WAIT=bad), 2, bad)
+                self.assertEqual(self.main_with_env(["--apply", "--list", lst.name], ORPHAN_AGE_MIN="30", ORPHAN_KILL_WAIT=bad), 2, bad)
             lp.assert_not_called()
             ap.assert_not_called()
 
@@ -440,6 +441,11 @@ class Orphans(unittest.TestCase):
             self.assertEqual(self.classify(self.P), [])
         finally:
             orph.in_systemd_service = orig
+
+    def test_in_systemd_service_reads_the_cgroup(self):
+        for text, service in (("0::/system.slice/x.service\n", True), ("0::/user.slice/session-1.scope\n", False)):
+            with mock.patch("builtins.open", mock.mock_open(read_data=text)):
+                self.assertIs(orph.in_systemd_service(1), service, text)
 
     def test_in_systemd_service_is_false_for_missing_pid(self):
         self.assertFalse(orph.in_systemd_service(2 ** 22 + 99))
@@ -859,8 +865,9 @@ class ExampleConfig(unittest.TestCase):
                 k, v = line.split("=", 1); vals[k] = v
         for cls, n in lg.CLASSES.items():
             self.assertEqual(int(vals["LOAD_GATE_SLOTS_" + cls.upper()]), n, cls)
-        self.assertEqual(float(vals["LOAD_GATE_MIN_FREE"]), 25)
-        self.assertEqual(float(vals["LOAD_GATE_LOAD_FACTOR"]), 1.5)
+        with mock.patch.object(lg, "env_f", side_effect=lambda name, default: default) as env_f:
+            lg.gate(free=50, load=0, ncpu=4)
+        self.assertEqual({k: float(vals[k]) for k in ("LOAD_GATE_MIN_FREE", "LOAD_GATE_LOAD_FACTOR")}, dict(c[0] for c in env_f.call_args_list))
         self.assertEqual(float(vals["LOAD_GATE_TIMEOUT"]), 3600)
 
 
