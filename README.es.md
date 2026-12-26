@@ -8,6 +8,16 @@ Una cola global para trabajo pesado, para que varios agentes automáticos o tare
 - `bin/orphan-scan`: lista procesos huérfanos (padre PID 1, sin TTY, con 30 minutos o más si no cambias `--age-min`, con una lista de nombres permitidos). **Simulación por defecto**; `--apply` envía SIGTERM, luego SIGKILL, a los procesos de una lista que revisaste, y lo registra.
 - `plugin/load-gate-plugin.js`: plugin de [OpenCode](https://opencode.ai) que envuelve los comandos pesados en `load-gate` automáticamente.
 
+## Pruébalo con una sola orden
+
+```sh
+uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/load-gate/v0.2.0/bin/load-gate status
+```
+
+Muestra si la máquina admite ahora trabajo pesado y las plazas ocupadas de cada clase. En la grabación la puerta está cerrada porque la carga supera el límite. Necesitas [uv](https://docs.astral.sh/uv/); no hay que clonar nada.
+
+![Terminal: load-gate status dice que la puerta está cerrada, carga 18.5 con un límite de 15.0](docs/demo.gif)
+
 ## Instalación
 
 ```sh

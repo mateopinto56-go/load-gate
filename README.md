@@ -8,6 +8,16 @@ A global queue for heavy work, so that many automated agents or CI-like jobs sha
 - `bin/orphan-scan`: lists orphaned processes (parent PID 1, no TTY, at least 30 minutes old unless you change `--age-min`, on an allow-list of names). **Dry run by default**; `--apply` sends SIGTERM, then SIGKILL, to the processes in a list you reviewed, and logs it.
 - `plugin/load-gate-plugin.js`: an [OpenCode](https://opencode.ai) plugin that wraps heavy shell commands in `load-gate` automatically.
 
+## Try it with one command
+
+```sh
+uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/load-gate/v0.2.0/bin/load-gate status
+```
+
+This prints whether the machine has room for heavy work now, and the slots in use for each class. In the recording the gate is closed because the load is above the limit. You need [uv](https://docs.astral.sh/uv/); there is nothing to clone.
+
+![Terminal: load-gate status says the gate is closed, load 18.5 over a limit of 15.0](docs/demo.gif)
+
 ## Install
 
 ```sh
