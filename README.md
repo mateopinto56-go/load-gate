@@ -21,7 +21,7 @@ This prints whether the machine has room for heavy work now, and the slots in us
 ## Install
 
 ```sh
-git clone https://github.com/mateopinto56-go/load-gate.git && cd load-gate && chmod +x bin/*
+git clone https://github.com/mateopinto56-go/load-gate.git && cd load-gate
 export PATH="$PWD/bin:$PATH"
 ```
 

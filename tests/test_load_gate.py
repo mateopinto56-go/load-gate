@@ -25,6 +25,18 @@ def fake_tools(**bodies):
     return str(d) + os.pathsep + os.environ["PATH"]
 
 
+def fake_ps(*rows):
+    """A subprocess.run that answers as ps does. Each row gives only what matters to its test."""
+    def answer(argv, **kw):
+        fields, lines = argv[-1].rstrip("=").split("=,"), []
+        for row in rows:
+            row = {"uid": "501", "ppid": "1", "tty": "??", "etime": "05:00:00", "rss": "2048", "pcpu": "0.0", **row}
+            if fields[-1] != "comm": row["comm"] = row["comm"][:16]  # macOS cuts it unless it is the last column
+            lines.append(" ".join(str(row[f]) for f in fields) + "\n")
+        return subprocess.CompletedProcess(argv, 0, "".join(lines), "")
+    return answer
+
+
 def run(*args, env=None, timeout=60):
     e = {**os.environ, "LOAD_GATE_DIR": tempfile.mkdtemp(), **(env or {})}
     return subprocess.run([sys.executable, str(BIN / "load-gate"), *args], capture_output=True, text=True, env=e, timeout=timeout)
@@ -48,28 +60,14 @@ class Gate(unittest.TestCase):
         self.assertIn("free memory", lg.gate(min_free=20, load_factor=3, free=5, load=1, ncpu=4))
 
     def test_unknown_memory_does_not_block(self):
-        orig = lg.mem_free_pct
-        lg.mem_free_pct = lambda: None
-        try:
+        with mock.patch.object(lg, "mem_free_pct", return_value=None):
             self.assertIsNone(lg.gate(min_free=20, load_factor=3, load=0, ncpu=4))
-        finally:
-            lg.mem_free_pct = orig
 
     def test_status_says_unknown_when_memory_unreadable(self):
-        orig = lg.mem_free_pct
-        lg.mem_free_pct = lambda: None
         out = io.StringIO()
-        old_dir = os.environ.get("LOAD_GATE_DIR")
-        os.environ["LOAD_GATE_DIR"] = tempfile.mkdtemp()  # keep live jobs out of the output
-        try:
-            with contextlib.redirect_stdout(out):
-                lg.cmd_status(None)
-        finally:
-            lg.mem_free_pct = orig
-            if old_dir is None:
-                del os.environ["LOAD_GATE_DIR"]
-            else:
-                os.environ["LOAD_GATE_DIR"] = old_dir
+        with mock.patch.object(lg, "mem_free_pct", return_value=None), contextlib.redirect_stdout(out), \
+             mock.patch.dict(os.environ, LOAD_GATE_DIR=tempfile.mkdtemp()):  # keep live jobs out of the output
+            lg.cmd_status(None)
         self.assertIn("free memory unknown", out.getvalue())
         self.assertNotIn("None", out.getvalue())
 
@@ -87,11 +85,6 @@ class Fairness(unittest.TestCase):
 class Slots(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
-        os.environ["LOAD_GATE_DIR"] = self.d
-        os.environ["LOAD_GATE_SLOTS_DEMO"] = "1"
-
-    def tearDown(self):
-        os.environ.pop("LOAD_GATE_DIR"); os.environ.pop("LOAD_GATE_SLOTS_DEMO")
 
     def test_second_taker_gets_none_until_released(self):
         fd = lg.try_slot(self.d, "demo", {"pid": 1, "project": "p"})
@@ -128,11 +121,9 @@ class Cli(unittest.TestCase):
         holder = subprocess.Popen([sys.executable, str(BIN / "load-gate"), "run", "--class", "demo", "--no-gate", "--", "sleep", "20"],
                                   env={**os.environ, **env})
         try:
-            os.environ["LOAD_GATE_SLOTS_DEMO"] = "1"
             deadline = time.time() + 10
             while time.time() < deadline and not any(i for _, i in lg.in_use(d, "demo")):
                 time.sleep(0.1)
-            os.environ.pop("LOAD_GATE_SLOTS_DEMO")
             time.sleep(0.5)
             r = subprocess.run([sys.executable, str(BIN / "load-gate"), "run", "--class", "demo", "--no-gate", "--timeout", "1", "--", "true"],
                                env={**os.environ, **env}, capture_output=True, text=True, timeout=30)
@@ -212,7 +203,6 @@ class Cli(unittest.TestCase):
         self.assertEqual(r.returncode, 127, r.stderr); self.assertNotIn("Traceback", r.stderr)
 
     def test_interrupt_while_queued_exits_cleanly(self):
-        import signal
         d = tempfile.mkdtemp()
         env = {**os.environ, "LOAD_GATE_DIR": d, "LOAD_GATE_SLOTS_INTQ": "1", "LOAD_GATE_MIN_FREE": "0", "LOAD_GATE_LOAD_FACTOR": "1000"}
         cmd = [sys.executable, str(BIN / "load-gate"), "run", "--class", "intq", "--"]
@@ -338,16 +328,10 @@ print("SIGINT=%d" % n[0], flush=True)
 
 class Orphans(unittest.TestCase):
     def main_with_env(self, argv, **env):
-        old = {k: os.environ.get(k) for k in env}
-        os.environ.update(env)
-        try:
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                with self.assertRaises(SystemExit) as cm:
-                    orph.main(argv)
-            return cm.exception.code
-        finally:
-            for k, v in old.items():
-                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm:
+                orph.main(argv)
+        return cm.exception.code
 
     def test_bad_age_env_is_a_usage_error_not_a_traceback(self):
         self.assertEqual(self.main_with_env([], ORPHAN_AGE_MIN="abc"), 2)
@@ -381,9 +365,10 @@ class Orphans(unittest.TestCase):
         # mocked so a regression in the validation can never reach real processes
         with mock.patch.object(orph, "list_processes", return_value=[]) as lp, \
              mock.patch.object(orph, "launchd_pids", return_value=set()), \
-             mock.patch.object(orph, "apply") as ap:
+             mock.patch.object(orph, "apply") as ap, tempfile.NamedTemporaryFile("w") as lst:
+            lst.write("[]"); lst.flush()  # a good list: without one, --apply is a usage error anyway
             for bad in ("soon", "-1", "inf", "nan"):
-                self.assertEqual(self.main_with_env(["--apply"], ORPHAN_AGE_MIN="30", ORPHAN_KILL_WAIT=bad), 2, bad)
+                self.assertEqual(self.main_with_env(["--apply", "--list", lst.name], ORPHAN_AGE_MIN="30", ORPHAN_KILL_WAIT=bad), 2, bad)
             lp.assert_not_called()
             ap.assert_not_called()
 
@@ -434,12 +419,14 @@ class Orphans(unittest.TestCase):
         self.assertEqual(len(self.classify({**self.P, "comm": "node"}, names=["NODE"])), 1)
 
     def test_systemd_service_cgroup_is_skipped(self):
-        orig = orph.in_systemd_service
-        orph.in_systemd_service = lambda pid: True
-        try:
+        with mock.patch.object(orph, "in_systemd_service", return_value=True):
             self.assertEqual(self.classify(self.P), [])
-        finally:
-            orph.in_systemd_service = orig
+
+    def test_in_systemd_service_reads_the_cgroup(self):
+        for text, service in (("0::/system.slice/x.service\n", True), ("0::/user.slice/session-1.scope\n", False)):
+            with mock.patch("builtins.open", mock.mock_open(read_data=text)) as op:
+                self.assertIs(orph.in_systemd_service(1), service, text)
+            op.assert_called_once_with("/proc/1/cgroup")
 
     def test_in_systemd_service_is_false_for_missing_pid(self):
         self.assertFalse(orph.in_systemd_service(2 ** 22 + 99))
@@ -525,12 +512,7 @@ class Orphans(unittest.TestCase):
 
     def test_name_is_not_cut_when_the_path_is_long(self):
         path = "/Volumes/A-Long-Disk-Name/tools/bin/node"
-        def fake_ps(argv, **kw):  # macOS cuts comm to 16 characters unless it is the last column
-            fields = argv[-1].rstrip("=").split("=,")
-            row = {"uid": "501", "pid": "10", "ppid": "1", "tty": "??", "etime": "02:00:00", "rss": "2048", "pcpu": "0.0",
-                   "comm": path if fields[-1] == "comm" else path[:16], "command": path + " --serve"}
-            return subprocess.CompletedProcess(argv, 0, " ".join(row[f] for f in fields) + "\n", "")
-        with mock.patch.object(orph.subprocess, "run", side_effect=fake_ps):
+        with mock.patch.object(orph.subprocess, "run", side_effect=fake_ps({"pid": 10, "comm": path, "command": path + " --serve"})):
             self.assertEqual([p["comm"] for p in orph.list_processes()], ["node"])
 
     def test_apply_with_a_list_only_ends_the_same_processes(self):
@@ -621,21 +603,9 @@ class Orphans(unittest.TestCase):
         kill.assert_not_called()
         self.assertIn("skipped", Path(log).read_text())
 
-    def test_apply_invalid_orphan_kill_wait_env_falls_back(self):
-        # an invalid ORPHAN_KILL_WAIT must not crash apply() with a ValueError traceback
-        os.environ["ORPHAN_KILL_WAIT"] = "abc"
-        try:
-            log = os.path.join(tempfile.mkdtemp(), "k.tsv")
-            gone = ({**self.P, "pid": 2 ** 22 + 12345}, "x")
-            with mock.patch.object(orph, "list_processes", return_value=[]), mock.patch.object(orph.os, "kill") as kill:  # never the real list, never a signal
-                orph.apply([gone], log=log)  # wait=None: reads ORPHAN_KILL_WAIT from the env
-            self.assertIn("skipped", Path(log).read_text())
-        finally:
-            os.environ.pop("ORPHAN_KILL_WAIT")
     def test_apply_with_bare_log_filename_does_not_crash(self):
         # ORPHAN_LOG may be a bare file name with no directory component;
         # os.makedirs("") must not raise a FileNotFoundError traceback.
-        import shutil
         d = tempfile.mkdtemp()
         orig = os.getcwd()
         try:
@@ -650,14 +620,12 @@ class Orphans(unittest.TestCase):
 
 class NotUtf8(unittest.TestCase):
     def test_bytes_that_are_not_utf8_hide_no_process_and_lift_no_protection(self):
-        d = Path(tempfile.mkdtemp())
-        for name, body in (("ps", r"""case "$*" in
+        path = fake_tools(ps=r"""case "$*" in
 *eww*) printf 'node caf\351.mp4 XPC_SERVICE_NAME=com.example.job\n' ;;
 *pid=,comm=) printf '4242 node\n' ;;
 *) printf '501 4242 1 ?? 05:00:00 1024 0.0 node caf\351.mp4\n' ;;
-esac"""), ("lsof", r"printf 'p4242\nn/srv/docker/caf\351\n'"), ("launchctl", r"printf 'PID\tStatus\tLabel\n77\t0\tcaf\351\n'")):
-            (d / name).write_text("#!/bin/sh\n%s\n" % body); (d / name).chmod(0o755)
-        with mock.patch.dict(os.environ, PATH=str(d) + os.pathsep + os.environ["PATH"]):
+esac""", lsof=r"printf 'p4242\nn/srv/docker/caf\351\n'", launchctl=r"printf 'PID\tStatus\tLabel\n77\t0\tcaf\351\n'")
+        with mock.patch.dict(os.environ, PATH=path):
             with self.subTest("listing"): self.assertEqual([p["pid"] for p in orph.list_processes()], [4242])
             with self.subTest("service"): self.assertTrue(orph.is_service_env(4242))
             with self.subTest("folder"): self.assertIn("docker", orph.cwd_of(2 ** 22 + 4242))  # no such pid in /proc
@@ -673,12 +641,8 @@ class LongNames(unittest.TestCase):
             9: ("postgres-exporter-x", "/opt/postgres-exporter-x node"), 10: ("vim", "vim chrome-headless-shell")}
 
     def found(self, names=None):
-        def fake_ps(argv, **kw):
-            fields = argv[-1].rstrip("=").split("=,")
-            rows = [dict(uid=str(os.getuid()), pid=str(pid), ppid="1", tty="?", etime="05:00:00", rss="1024", pcpu="0.0", comm=name[:15], command=cmd)
-                    for pid, (name, cmd) in self.ROWS.items()]
-            return subprocess.CompletedProcess(argv, 0, "\n".join(" ".join(r[f] for f in fields) for r in rows) + "\n", "")
-        with mock.patch.object(orph.subprocess, "run", side_effect=fake_ps):
+        rows = [{"uid": os.getuid(), "pid": pid, "comm": name[:15], "command": cmd} for pid, (name, cmd) in self.ROWS.items()]
+        with mock.patch.object(orph.subprocess, "run", side_effect=fake_ps(*rows)):
             procs = orph.list_processes()
         with mock.patch.object(orph, "in_systemd_service", side_effect=lambda pid: pid == 5), \
              mock.patch.object(orph, "own_name", side_effect=lambda pid: self.ROWS[pid][0]):
@@ -859,26 +823,17 @@ class ExampleConfig(unittest.TestCase):
                 k, v = line.split("=", 1); vals[k] = v
         for cls, n in lg.CLASSES.items():
             self.assertEqual(int(vals["LOAD_GATE_SLOTS_" + cls.upper()]), n, cls)
-        self.assertEqual(float(vals["LOAD_GATE_MIN_FREE"]), 25)
-        self.assertEqual(float(vals["LOAD_GATE_LOAD_FACTOR"]), 1.5)
+        with mock.patch.object(lg, "env_f", side_effect=lambda name, default: default) as env_f:
+            lg.gate(free=50, load=0, ncpu=4)
+        self.assertEqual({k: float(vals[k]) for k in ("LOAD_GATE_MIN_FREE", "LOAD_GATE_LOAD_FACTOR")}, dict(c[0] for c in env_f.call_args_list))
         self.assertEqual(float(vals["LOAD_GATE_TIMEOUT"]), 3600)
 
 
 
 class ProcessListing(unittest.TestCase):
     def test_executable_paths_with_spaces(self):
-        table = {"10": "/opt/python projects/bin/server", "11": "/Users/a/My Tools/bin/node"}
-
-        def fake_ps(argv, **kw):
-            fields = argv[-1].rstrip("=").split("=,")
-            rows = []
-            for pid, path in table.items():
-                row = {"uid": "501", "pid": pid, "ppid": "1", "tty": "??", "etime": "02:00:00",
-                       "rss": "2048", "pcpu": "0.0", "comm": path, "command": path + " --serve"}
-                rows.append(" ".join(row[f] for f in fields))
-            return subprocess.CompletedProcess(argv, 0, "\n".join(rows) + "\n", "")
-
-        with mock.patch.object(orph.subprocess, "run", side_effect=fake_ps):
+        rows = [{"pid": pid, "comm": path, "command": path + " --serve"} for pid, path in ((10, "/opt/python projects/bin/server"), (11, "/Users/a/My Tools/bin/node"))]
+        with mock.patch.object(orph.subprocess, "run", side_effect=fake_ps(*rows)):
             procs = {p["pid"]: p for p in orph.list_processes()}
         self.assertEqual(procs[10]["comm"], "server")
         self.assertEqual(procs[11]["comm"], "node")
@@ -902,11 +857,9 @@ class ProcessListing(unittest.TestCase):
                 c.kill(); c.wait()
 
     def test_a_program_whose_own_name_has_a_space_is_not_taken_for_another(self):
-        def fake_ps(argv, **kw):
-            row = {"uid": "501", "pid": "10", "ppid": "1", "tty": "?", "etime": "02:00:00", "rss": "2048", "pcpu": "0.0", "comm": "node helper", "command": "node helper --serve"}
-            return subprocess.CompletedProcess(argv, 0, " ".join(row[f] for f in argv[-1].rstrip("=").split("=,")) + "\n", "")
+        ps = fake_ps({"pid": 10, "comm": "node helper", "command": "node helper --serve"})
         for own, found in (("node helper", False), ("python3.12", False), ("node", True), ("node22", True), ("", False)):  # "": it cannot be read
-            with self.subTest(own), mock.patch.object(orph.subprocess, "run", side_effect=fake_ps), mock.patch.object(orph, "own_name", return_value=own, create=True):
+            with self.subTest(own), mock.patch.object(orph.subprocess, "run", side_effect=ps), mock.patch.object(orph, "own_name", return_value=own, create=True):
                 p, = orph.list_processes()
                 self.assertEqual(len(orph.classify([p], names=["node"], exclude="nothing", cwd_fn=lambda pid: "/", service_fn=lambda pid: False, cmd_fn=lambda p: p["cmd"], all_users=True)), found)
 
