@@ -74,6 +74,10 @@ OpenCode plugin: add `plugin/load-gate-plugin.js` to your OpenCode config. Envir
 
 The classifier of the plugin is a regex over the command text, not a process monitor: commands launched indirectly (scripts, `make`) are not wrapped unless the tool inside is called through a shim. `orphan-scan` relies on `ps`, `lsof` and (macOS) `launchctl`; always review the list before `--apply`. A name only counts if the program file has it too: a shell script called `ffmpeg` runs as `bash`, so it is not `ffmpeg`. When it is not sure of the name of a process, of its command, of its folder or of whether it is a service, it does not list it, and says so in the error output (`left out PID: ...`). By default it only considers processes of **your own uid** (`--all-users` lifts that), matches names exactly or with a version suffix (`python3`, `python3.11`) and never by prefix, takes an empty `ORPHAN_NAMES` or `ORPHAN_EXCLUDE` as the default, and on Linux skips processes whose `/proc/PID/cgroup` contains `.service` (managed by systemd).
 
+## Also in this repository
+
+- [`rate-gate`](tools/rate-gate/README.md): run a command only if fewer than N runs were recorded in the last hour, or in the window you choose.
+
 ## Tests
 
 ```sh
