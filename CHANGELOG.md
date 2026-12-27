@@ -4,7 +4,7 @@ What changed in each release, newest first. Versions follow [Semantic Versioning
 
 ## Unreleased
 
-- On Linux, `orphan-scan` did not find Node 24 or 26 unless its title started with `node`. The system shows them as `MainThread` and `node-MainThread`, so they were left out without a word. For those two names, it now looks at the name in the command, and still checks it against the program file.
+- On Linux, `orphan-scan` did not find Node 24 or 26 unless its title was "node", alone or followed by a space, as in "node (vitest 1)". The system shows them as `MainThread` and `node-MainThread`, so they were left out without a word. For those two names, it now looks at the name in the command, and still checks it against the program file.
 
 ## [v0.2.0](https://github.com/mateopinto56-go/load-gate/releases/tag/v0.2.0) - 2026-12-23
 
