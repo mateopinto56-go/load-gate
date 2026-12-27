@@ -864,6 +864,12 @@ class ProcessListing(unittest.TestCase):
                 p, = orph.list_processes()
                 self.assertEqual(len(orph.classify([p], names=["node"], exclude="nothing", cwd_fn=lambda pid: "/", service_fn=lambda pid: False, cmd_fn=lambda p: p["cmd"], all_users=True)), found)
 
+    def test_a_script_that_linux_names_after_its_file_is_not_taken_for_its_interpreter(self):
+        ps = fake_ps({"pid": 10, "comm": "supervisord", "command": "/v/bin/python3 /v/bin/supervisord"})
+        with mock.patch.object(orph.subprocess, "run", side_effect=ps), mock.patch.object(orph, "own_name", return_value="python3.12"):
+            p, = orph.list_processes()
+            self.assertIs(orph.is_named(p, ["python"]), False)
+
     def test_a_program_whose_own_name_has_a_space_is_not_taken_for_another(self):
         ps = fake_ps({"pid": 10, "comm": "node helper", "command": "node helper --serve"})
         for own, found in (("node helper", False), ("python3.12", False), ("node", True), ("node22", True), ("", False)):  # "": it cannot be read
