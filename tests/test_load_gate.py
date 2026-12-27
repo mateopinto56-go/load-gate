@@ -856,6 +856,14 @@ class ProcessListing(unittest.TestCase):
             finally:
                 c.kill(); c.wait()
 
+    def test_node_is_found_when_linux_shows_the_name_of_its_main_thread(self):
+        """Linux shows the name of the main thread: "MainThread" with Node 24 and "node-MainThread" with Node 26."""
+        for comm, own, found in (("MainThread", "node", True), ("node-MainThread", "node", True), ("MainThread", "python3.12", False)):
+            ps = fake_ps({"pid": 10, "comm": comm, "command": "/usr/bin/node server.js"})
+            with self.subTest(comm, own=own), mock.patch.object(orph.subprocess, "run", side_effect=ps), mock.patch.object(orph, "own_name", return_value=own):
+                p, = orph.list_processes()
+                self.assertEqual(len(orph.classify([p], names=["node"], exclude="nothing", cwd_fn=lambda pid: "/", service_fn=lambda pid: False, cmd_fn=lambda p: p["cmd"], all_users=True)), found)
+
     def test_a_program_whose_own_name_has_a_space_is_not_taken_for_another(self):
         ps = fake_ps({"pid": 10, "comm": "node helper", "command": "node helper --serve"})
         for own, found in (("node helper", False), ("python3.12", False), ("node", True), ("node22", True), ("", False)):  # "": it cannot be read
