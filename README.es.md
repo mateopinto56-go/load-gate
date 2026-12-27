@@ -66,6 +66,8 @@ La v0.1.0 no veía la mayoría de los programas lanzados con su ruta completa en
 
 Códigos de salida: el del propio comando; `75` si se agotó la espera de una plaza (una hora por defecto; se cambia con `--timeout SEGUNDOS` o `LOAD_GATE_TIMEOUT`, y `0` espera sin límite); `127` si no se pudo arrancar. Las señales se pasan al comando, salvo un SIGINT en primer plano de una terminal: ahí Ctrl-C ya le ha llegado. Para pararlo desde otra terminal, manda SIGTERM (`kill PID`), no `kill -INT`. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
 
+El plugin está escrito para OpenCode 1 (1.18.29 o posterior). [OpenCode 2 no ejecuta los plugins de la versión 1](https://opencode.ai/docs/build/plugins/migrate-v1/) (en inglés), así que allí no envuelve nada.
+
 Plugin de OpenCode: añade `plugin/load-gate-plugin.js` a tu configuración. Variables: `LOAD_GATE_BIN` (ruta del ejecutable), `LOAD_GATE_OFF` (desactiva plugin y shims cuando el valor es `1`/`true`/`yes`/`on`, sin distinguir mayúsculas; `0` o vacío mantienen el gate activo), `LOAD_GATE_EXCLUDE_DIRS` (prefijos separados por dos puntos que nunca se envuelven).
 
 ## Límites
