@@ -2,10 +2,21 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## [v0.3.0](https://github.com/mateopinto56-go/load-gate/releases/tag/v0.3.0) - 2026-12-28
 
-- On Linux, `orphan-scan` did not find Node 24 or 26 if the program had not set a title. The system shows them as `MainThread` and `node-MainThread`, so they were left out without a word. For those two names, it now looks at the name in the command, and still checks it against the program file. The list can be longer: read it once before you leave the chained command in cron.
+`load-gate shim` no longer replaces files that are not its own, and `orphan-scan` finds Node 24 and 26 on Linux. **`load-gate shim` can now exit with 1 or 2.**
+
+### What changes
+
 - `load-gate shim DIR` replaced any file in `DIR` with the name of a wrapped tool, such as your own `vitest`, and wrote through links. Now it only rewrites its own shims. It leaves anything else as it is, names it on stderr and exits with 1. If it cannot use `DIR` as a folder, or cannot write a shim, it stops there, says so in one line and exits with 2; a shim that was already there stays whole. It needs write permission on `DIR` itself, not on the shims. Thanks to @mwc0, who proposed a fix in #28 with checks for links; the check of the whole header comes from there.
+- On Linux, `orphan-scan` did not find Node 24 or 26 if the program had not set a title. The system shows them as `MainThread` and `node-MainThread`, so they were left out without a word. For those two names, it now looks at the name in the command, and still checks it against the program file. The list can be longer: read it once before you leave the chained command in cron.
+- New: [`tools/rate-gate`](tools/rate-gate) limits how often a command runs.
+
+### What you need to do
+
+- If you ran `load-gate shim` with v0.1.0 or v0.2.0 on a folder that already had a `chrome-headless-shell`, `playwright`, `vitest` or `lighthouse` of your own, that file was replaced. If it was a link, the link is still there, but the file it points to was replaced, even in another folder. Put it back from a copy, and keep the shims in a folder of their own.
+- With `load-gate shim DIR && export PATH=...`, the second part does not run if something was skipped. Read the message first.
+- If `orphan-scan --apply` runs from cron on Linux, read the new list once before you let it go on.
 
 ## [v0.2.0](https://github.com/mateopinto56-go/load-gate/releases/tag/v0.2.0) - 2026-12-23
 
@@ -52,7 +63,7 @@ Fixes `orphan-scan --apply`, which in v0.1.0 could end a process that you had no
 
 ### Known problem
 
-`load-gate shim DIR` writes over the files that already have those names, also through a link: give it a new folder. The fix is #28 by @mwc0, and it is on its way.
+`load-gate shim DIR` writes over the files that already have those names, also through a link: give it a new folder. Fixed in v0.3.0.
 
 Read the list before you apply it, and look at the `left out` lines: those processes keep running until you end them yourself.
 
