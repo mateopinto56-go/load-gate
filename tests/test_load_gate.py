@@ -237,6 +237,58 @@ class Cli(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertTrue(os.access(os.path.join(d, "vitest"), os.X_OK))
 
+    def test_shim_leaves_files_of_others_alone(self):
+        d = tempfile.mkdtemp()
+        own, target = os.path.join(d, "vitest"), os.path.join(d, "target")
+        Path(own).write_text("#!/bin/sh\necho mine\n"); os.chmod(own, 0o644)
+        Path(target).write_text("keep\n")
+        os.symlink(target, os.path.join(d, "playwright"))
+        os.symlink(os.path.join(d, "missing"), os.path.join(d, "lighthouse"))
+        r = run("shim", d)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertEqual(Path(own).read_text(), "#!/bin/sh\necho mine\n")
+        self.assertEqual(os.stat(own).st_mode & 0o777, 0o644)
+        self.assertEqual(Path(target).read_text(), "keep\n")
+        self.assertFalse(os.path.exists(os.path.join(d, "missing")))
+        for n in ("vitest", "playwright", "lighthouse"):
+            self.assertIn("skip (exists, not a shim): " + os.path.join(d, n), r.stderr)
+        self.assertTrue(os.access(os.path.join(d, "chrome-headless-shell"), os.X_OK))
+
+    def test_shim_rewrites_its_own_files(self):
+        d = tempfile.mkdtemp()
+        self.assertEqual(run("shim", d).returncode, 0)
+        p = Path(d, "vitest")
+        new = p.read_text()
+        p.write_text("\n".join(new.split("\n")[:2]) + "\nold version\n")
+        r = run("shim", d)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual(p.read_text(), new)
+
+    def test_shim_dir_that_is_a_file(self):
+        f = os.path.join(tempfile.mkdtemp(), "file")
+        Path(f).write_text("keep\n")
+        for d in (f, os.path.join(f, "sub")):
+            r = run("shim", d)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
+        self.assertEqual(Path(f).read_text(), "keep\n")
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write anywhere")
+    def test_shim_that_cannot_be_written(self):
+        for mode in (0o555, 0o600):
+            d = tempfile.mkdtemp()
+            os.chmod(d, mode)
+            self.addCleanup(os.chmod, d, 0o700)
+            r = run("shim", d)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
+        d = tempfile.mkdtemp()
+        self.assertEqual(run("shim", d).returncode, 0)
+        os.chmod(os.path.join(d, "vitest"), 0o444)
+        r = run("shim", d)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertEqual(r.stderr.splitlines(), ["shim: cannot write %s: Permission denied" % os.path.join(d, "vitest")])
+
     def test_shim_is_skipped_when_path_entry_is_not_canonical(self):
         d = tempfile.mkdtemp()
         shims, real = os.path.join(d, "shims"), os.path.join(d, "real")
