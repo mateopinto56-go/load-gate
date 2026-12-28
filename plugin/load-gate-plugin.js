@@ -3,6 +3,8 @@
 //   LOAD_GATE_BIN           path to the load-gate executable (default: "load-gate" on PATH)
 //   LOAD_GATE_OFF           disable the plugin when the value is 1/true/yes/on (case-insensitive)
 //   LOAD_GATE_EXCLUDE_DIRS  colon-separated directory prefixes that are never wrapped
+import { resolve } from "node:path";
+
 export const CLASSES = [
   ["lighthouse", /\b(lighthouse|lhci)\b/],
   ["browser", /\b(playwright|chrome-headless-shell|puppeteer|chromium\s+--headless)\b/],
@@ -25,16 +27,22 @@ export function wrap(cmd, dirs = [], env = process.env) {
 }
 
 function hook(tool, args, dirs) {
-  if (String(tool) !== "bash" || !args || typeof args !== "object") return;
+  if ((tool !== "bash" && tool !== "shell") || !args || typeof args !== "object") return;
   try {
-    const wrapped = wrap(args.command, [args.workdir, ...(dirs || [])]);
+    const workdir = typeof args.workdir === "string" ? resolve(dirs[0] || ".", args.workdir) : undefined;
+    const wrapped = wrap(args.command, [workdir, ...dirs]);
     if (wrapped) args.command = wrapped;
   } catch {}
 }
 
+// OpenCode 1 calls server(); OpenCode 2 calls setup() and ignores server().
 export default {
   id: "load-gate",
   async server(ctx) {
     return { "tool.execute.before": async (input, output) => hook(input?.tool, output?.args, [ctx?.directory, ctx?.worktree]) };
+  },
+  async setup(ctx) {
+    const dirs = [ctx.location?.directory, ctx.location?.project?.canonical];
+    await ctx.tool.hook("execute.before", (event) => hook(event.tool, event.input, dirs));
   },
 };

@@ -306,6 +306,12 @@ class Cli(unittest.TestCase):
         self.assertRegex(r.stderr, r"\Ashim: cannot write .*: File too large\n\Z")
         self.assertEqual({p.name: p.read_text() for p in Path(d).iterdir()}, before)
 
+    def test_shim_stopped_with_ctrl_c_leaves_no_temporary_file(self):
+        d = tempfile.mkdtemp()
+        with mock.patch.object(os, "replace", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            load("load-gate").main(["shim", d])
+        self.assertEqual(os.listdir(d), [])
+
     def test_shim_is_skipped_when_path_entry_is_not_canonical(self):
         d = tempfile.mkdtemp()
         shims, real = os.path.join(d, "shims"), os.path.join(d, "real")

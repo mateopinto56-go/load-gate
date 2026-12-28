@@ -70,3 +70,29 @@ test("plugin hook rewrites the bash command in place", async () => {
   await hooks["tool.execute.before"]({ tool: "read" }, other);
   assert.equal(other.args.command, "pytest");
 });
+
+test("a relative workdir is read from the project folder", async () => {
+  const before = (await plugin.server({ directory: "/srv/app" }))["tool.execute.before"];
+  process.env.LOAD_GATE_EXCLUDE_DIRS = "/srv/app/private";
+  try {
+    for (const [workdir, left] of [["private", true], ["./private/x", true], ["../app/private", true], ["private/..", false], ["privateer", false]]) {
+      const out = { args: { command: "pytest", workdir } };
+      await before({ tool: "bash" }, out);
+      assert.equal(out.args.command === "pytest", left, workdir);
+    }
+  } finally { delete process.env.LOAD_GATE_EXCLUDE_DIRS; }
+});
+
+// OpenCode 2 calls setup(ctx), and its shell tool is "shell".
+test("OpenCode 2: setup wraps the same commands as server", async () => {
+  const hooks = {};
+  await plugin.setup({ location: { directory: "/tmp/x/sub", project: { canonical: "/tmp/x" } }, tool: { hook: async (name, fn) => { hooks[name] = fn; } } });
+  const after = async (tool, input) => { const event = { tool, input }; await hooks["execute.before"](event); return event.input.command; };
+  assert.equal(await after("shell", { command: "pytest -q" }), wrap("pytest -q"));
+  assert.equal(await after("shell", { command: "ls" }), "ls");
+  assert.equal(await after("read", { command: "pytest" }), "pytest");
+  for (const excluded of ["/tmp/x/sub", "/tmp/x", "/srv/app"]) {
+    process.env.LOAD_GATE_EXCLUDE_DIRS = excluded;
+    try { assert.equal(await after("shell", { command: "pytest", workdir: "/srv/app" }), "pytest", excluded); } finally { delete process.env.LOAD_GATE_EXCLUDE_DIRS; }
+  }
+});

@@ -337,9 +337,11 @@ def cmd_shim(a):
                 fh.write(text)
             os.chmod(tmp, 0o755)
             os.replace(tmp, p)
-        except OSError as e:
-            if tmp:
+        except BaseException as e:  # Ctrl-C too: no half-written file is left behind
+            if tmp and os.path.lexists(tmp):
                 os.unlink(tmp)
+            if not isinstance(e, OSError):
+                raise
             print("shim: cannot write %s: %s" % (p, e.strerror), file=sys.stderr)
             return 2
         print("shim:", p)
