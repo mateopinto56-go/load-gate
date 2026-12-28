@@ -838,6 +838,19 @@ class Doubts(unittest.TestCase):
             with self.subTest(own=own):
                 found, err = self.scan(row, own=own); self.assertEqual(found, []); self.assertIn("name", err)
 
+    def test_the_folder_of_the_program_may_have_spaces(self):
+        """ps joins the arguments with spaces. /proc/PID/cmdline keeps them apart, but Chrome writes its whole command as the first one."""
+        for title, name in (("MainThread", "node"), ("node-MainThread", "node"), ("chrome-headless", "chrome-headless-shell")):
+            p = {"pid": self.PID, "comm": title, "title": title, "cmd": "/opt/my tools/%s x.js" % name}
+            raw = b"/opt/my tools/%s\0x.js\0" % name.encode()
+            with self.subTest(title), mock.patch("builtins.open", mock.mock_open(read_data=raw)), mock.patch.object(orph, "own_name", return_value=name):
+                self.assertIs(orph.is_named(p, [name]), True)
+        for folder in ("/opt/chrome", "/opt/my tools"):
+            cmd = folder + "/chrome-headless-shell --type=renderer /x"
+            for own, found in (("chrome-headless-shell", True), ("perl", None if folder == "/opt/chrome" else False)):
+                with self.subTest(cmd, own=own), mock.patch("builtins.open", mock.mock_open(read_data=cmd.encode())), mock.patch.object(orph, "own_name", return_value=own):
+                    self.assertIs(orph.is_named({"pid": self.PID, "comm": "chrome-headless", "title": "chrome-headless", "cmd": cmd}, ["chrome-headless-shell"]), found)
+
     def test_the_program_file_that_cannot_be_read_gives_no_name(self):
         for fail in (subprocess.TimeoutExpired("ps", 10), OSError()):
             with mock.patch.object(orph.subprocess, "run", side_effect=fail): self.assertEqual(orph.own_name(self.PID), "")

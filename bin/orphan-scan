@@ -74,17 +74,30 @@ def same_program(name, own):
     return bool(own) and re.sub(r"[0-9.]*$", "", name) == re.sub(r"[0-9.]*$", "", own)
 
 
+def program_path(p):
+    """First argument of a process. On Linux /proc keeps the arguments apart, unless the program writes its own title there."""
+    try:
+        with open("/proc/%d/cmdline" % p["pid"], "rb") as fh:
+            path = fh.read().split(b"\0")[0].decode(errors="replace")
+    except OSError:  # macOS, or a process that has ended
+        path = ""
+    return path or p["cmd"].split(None, 1)[0]
+
+
 def is_named(p, names):
     """True if a process has one of the names, False if not, None if it may have it but its program file does not confirm it."""
     title = p.get("title", p["comm"])
     first = title.split(None, 1)[0]
-    program = os.path.basename(p["cmd"].split(None, 1)[0])
+    # both readings: with ps a folder may have spaces; a program that writes its own title, as Chrome does, leaves all of it in the first argument
+    programs = {os.path.basename(program_path(p)), os.path.basename(p["cmd"].split(None, 1)[0])}
     maybe = [os.path.basename(first)]  # "node", or a title: "node (vitest 1)". "supervisor of /srv/bin/node" is not node
     if title.startswith("/"):  # a path may have spaces
         maybe.append(p["comm"])
     # Linux keeps only 15 characters of the name, and shows Node 24 and 26 as the name of their main thread
-    if title in ("MainThread", "node-MainThread") or len(title) == 15 and program.startswith(title):
-        maybe.append(program)
+    if title in ("MainThread", "node-MainThread"):
+        maybe += programs
+    elif len(title) == 15:
+        maybe += [n for n in programs | {own_name(p["pid"])} if n.startswith(title)]
     maybe = [n for n in maybe if name_matches(n, names)]
     if not maybe:
         return False
