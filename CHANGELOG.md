@@ -5,7 +5,7 @@ What changed in each release, newest first. Versions follow [Semantic Versioning
 ## Unreleased
 
 - On Linux, `orphan-scan` did not find Node 24 or 26 if the program had not set a title. The system shows them as `MainThread` and `node-MainThread`, so they were left out without a word. For those two names, it now looks at the name in the command, and still checks it against the program file. The list can be longer: read it once before you leave the chained command in cron.
-- `load-gate shim DIR` replaced any file in `DIR` with the name of a wrapped tool, such as your own `vitest`, and wrote through links. Now it only rewrites its own shims. It leaves anything else as it is, names it on stderr and exits with 1. If it cannot use `DIR` as a folder, or cannot write a shim, it stops there, says so in one line and exits with 2; a shim that was already there stays whole. It needs write permission on `DIR` itself, not only on the shims. Thanks to @mwc0, who proposed a fix in #28 with checks for links.
+- `load-gate shim DIR` replaced any file in `DIR` with the name of a wrapped tool, such as your own `vitest`, and wrote through links. Now it only rewrites its own shims. It leaves anything else as it is, names it on stderr and exits with 1. If it cannot use `DIR` as a folder, or cannot write a shim, it stops there, says so in one line and exits with 2; a shim that was already there stays whole. It needs write permission on `DIR` itself, not on the shims. Thanks to @mwc0, who proposed a fix in #28 with checks for links; the check of the whole header comes from there.
 
 ## [v0.2.0](https://github.com/mateopinto56-go/load-gate/releases/tag/v0.2.0) - 2026-12-23
 

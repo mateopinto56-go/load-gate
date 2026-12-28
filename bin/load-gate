@@ -301,16 +301,15 @@ exec "%(gate)s" run --class %(c)s -- "$REAL" "$@"
 """
 
 
-def can_write_shim(p):
-    """True if p is free or holds one of our shims. A link is never ours: writing would change its target."""
+def can_write_shim(p, head):
+    """True if p is free or holds our shim: `head` is its first two lines, whole. A link is never ours: writing would change its target."""
     if not os.path.lexists(p):
         return True
     if os.path.islink(p) or not os.path.isfile(p):
         return False
     try:
         with open(p, "rb") as fh:
-            fh.readline(200)
-            return fh.readline(200).startswith(b"# load-gate shim for ")
+            return fh.read(len(head)) == head
     except OSError:
         return False
 
@@ -325,7 +324,8 @@ def cmd_shim(a):
     skipped = 0
     for n, c in SHIMS.items():
         p = os.path.join(a.dir, n)
-        if not can_write_shim(p):
+        text = os.fsencode(SHIM_TXT % {"n": n, "c": c, "gate": me})
+        if not can_write_shim(p, b"".join(text.splitlines(True)[:2])):
             print("skip (exists, not a shim): " + p, file=sys.stderr)
             skipped = 1
             continue
@@ -334,7 +334,7 @@ def cmd_shim(a):
             # Written next to it and swapped in one step: a full disk leaves the old shim whole, not empty.
             fd, tmp = tempfile.mkstemp(prefix=".%s." % n, dir=a.dir)
             with open(fd, "wb") as fh:
-                fh.write(os.fsencode(SHIM_TXT % {"n": n, "c": c, "gate": me}))
+                fh.write(text)
             os.chmod(tmp, 0o755)
             os.replace(tmp, p)
         except OSError as e:

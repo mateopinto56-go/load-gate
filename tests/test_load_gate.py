@@ -254,6 +254,19 @@ class Cli(unittest.TestCase):
             self.assertIn("skip (exists, not a shim): " + os.path.join(d, n), r.stderr)
         self.assertTrue(os.access(os.path.join(d, "chrome-headless-shell"), os.X_OK))
 
+    def test_shim_leaves_files_that_only_look_like_ours_alone(self):
+        d = tempfile.mkdtemp()
+        looks = {"chrome-headless-shell": "#!/bin/bash\n# load-gate shim for chrome-headless-shell (class browser)\n",
+                 "vitest": "#!/bin/sh\n# load-gate shim for vitest (class tests), with my changes\necho mine\n",
+                 "playwright": "#!/bin/sh\n# load-gate shim for vitest (class tests)\n",
+                 "lighthouse": "#!" + "x" * 198 + "# load-gate shim for lighthouse (class lighthouse)\necho mine\n"}
+        for n, text in looks.items():
+            Path(d, n).write_text(text)
+        r = run("shim", d)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        for n, text in looks.items():
+            self.assertEqual(Path(d, n).read_text(), text)
+
     def test_shim_rewrites_its_own_files(self):
         d = tempfile.mkdtemp()
         self.assertEqual(run("shim", d).returncode, 0)

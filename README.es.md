@@ -62,7 +62,7 @@ La v0.1.0 no veía la mayoría de los programas lanzados con su ruta completa en
 
 `shim` envuelve vitest, playwright, lighthouse y chrome-headless-shell.
 
-Si ya hay otro archivo con uno de esos nombres, lo deja como está y sale con 1. Los suyos sí los reescribe, también si los has editado.
+Si ya hay otro archivo con uno de esos nombres, lo deja como está y sale con 1. Los suyos sí los reescribe, también si los has editado por debajo de sus dos primeras líneas.
 
 Códigos de salida: el del propio comando; `75` si se agotó la espera de una plaza (una hora por defecto; se cambia con `--timeout SEGUNDOS` o `LOAD_GATE_TIMEOUT`, y `0` espera sin límite); `127` si no se pudo arrancar. Las señales se pasan al comando, salvo un SIGINT en primer plano de una terminal: ahí Ctrl-C ya le ha llegado. Para pararlo desde otra terminal, manda SIGTERM (`kill PID`), no `kill -INT`. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
 
