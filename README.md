@@ -68,7 +68,7 @@ Exit codes: the command's own; `75` if the wait for a slot timed out (one hour b
 
 The OpenCode plugin works in OpenCode 1 (1.18.29 or newer) and in OpenCode 2 (tested with 2.6.7). In OpenCode 1, add `plugin/load-gate-plugin.js` to your OpenCode config. In OpenCode 2, copy that file to `~/.config/opencode/plugins/`, or to `.opencode/plugins/` in one project. Then restart OpenCode.
 
-OpenCode 2 works from a background service that [does not get the variables of your terminal](https://opencode.ai/docs/troubleshooting): set each of these with `opencode service set env NAME VALUE`. If it does not find `load-gate`, the wrapped commands fail: give its full path in `LOAD_GATE_BIN`.
+OpenCode 2 works from a background service. Once it is running, it [does not get the variables of your terminal](https://opencode.ai/docs/troubleshooting): set each of these with `opencode service set env NAME VALUE`, then run `opencode service start`. Without that last step they are not read. If it does not find `load-gate`, the wrapped commands fail: give its full path in `LOAD_GATE_BIN`.
 
 Environment: `LOAD_GATE_BIN` (path to the executable), `LOAD_GATE_OFF` (disable the plugin and shims when the value is `1`/`true`/`yes`/`on`, case-insensitive; `0` or an empty value keeps the gate on), `LOAD_GATE_EXCLUDE_DIRS` (colon-separated prefixes never wrapped).
 

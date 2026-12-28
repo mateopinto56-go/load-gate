@@ -68,7 +68,7 @@ Códigos de salida: el del propio comando; `75` si se agotó la espera de una pl
 
 El plugin de OpenCode funciona en OpenCode 1 (1.18.29 o posterior) y en OpenCode 2 (probado con la 2.6.7). En OpenCode 1, añade `plugin/load-gate-plugin.js` a tu configuración. En OpenCode 2, copia ese archivo a `~/.config/opencode/plugins/`, o a `.opencode/plugins/` en un solo proyecto. Después reinicia OpenCode.
 
-OpenCode 2 trabaja desde un servicio de fondo que [no recibe las variables de tu terminal](https://opencode.ai/docs/troubleshooting) (en inglés): pon cada una de estas con `opencode service set env NOMBRE VALOR`. Si no encuentra `load-gate`, los comandos envueltos fallan: da su ruta completa en `LOAD_GATE_BIN`.
+OpenCode 2 trabaja desde un servicio de fondo. Cuando ya está abierto, [no recibe las variables de tu terminal](https://opencode.ai/docs/troubleshooting) (en inglés): pon cada una de estas con `opencode service set env NOMBRE VALOR` y después ejecuta `opencode service start`. Sin ese último paso no se leen. Si no encuentra `load-gate`, los comandos envueltos fallan: da su ruta completa en `LOAD_GATE_BIN`.
 
 Variables: `LOAD_GATE_BIN` (ruta del ejecutable), `LOAD_GATE_OFF` (desactiva plugin y shims cuando el valor es `1`/`true`/`yes`/`on`, sin distinguir mayúsculas; `0` o vacío mantienen el gate activo), `LOAD_GATE_EXCLUDE_DIRS` (prefijos separados por dos puntos que nunca se envuelven).
 
