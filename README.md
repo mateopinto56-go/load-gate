@@ -11,7 +11,7 @@ A global queue for heavy work, so that many automated agents or CI-like jobs sha
 ## Try it with one command
 
 ```sh
-uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/load-gate/v0.2.0/bin/load-gate status
+uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/load-gate/v0.3.0/bin/load-gate status
 ```
 
 This prints whether the machine has room for heavy work now, and the slots in use for each class. In the recording the gate is closed because the load is above the limit. You need [uv](https://docs.astral.sh/uv/); there is nothing to clone.
