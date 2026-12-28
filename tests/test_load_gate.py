@@ -1,4 +1,4 @@
-import contextlib, importlib.machinery, importlib.util, io, json, os, pty, select, shutil, signal, subprocess, sys, tempfile, time, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, os, pty, resource, select, shutil, signal, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 from pathlib import Path
 
@@ -282,12 +282,16 @@ class Cli(unittest.TestCase):
             r = run("shim", d)
             self.assertEqual(r.returncode, 2, r.stderr)
             self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
+
+    def test_shim_cut_short_keeps_the_old_one(self):
         d = tempfile.mkdtemp()
         self.assertEqual(run("shim", d).returncode, 0)
-        os.chmod(os.path.join(d, "vitest"), 0o444)
-        r = run("shim", d)
+        before = {p.name: p.read_text() for p in Path(d).iterdir()}
+        r = subprocess.run([sys.executable, str(BIN / "load-gate"), "shim", d], capture_output=True, text=True, timeout=60,
+                           preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (10, 10)))  # as a full disk
         self.assertEqual(r.returncode, 2, r.stderr)
-        self.assertEqual(r.stderr.splitlines(), ["shim: cannot write %s: Permission denied" % os.path.join(d, "vitest")])
+        self.assertRegex(r.stderr, r"\Ashim: cannot write .*: File too large\n\Z")
+        self.assertEqual({p.name: p.read_text() for p in Path(d).iterdir()}, before)
 
     def test_shim_is_skipped_when_path_entry_is_not_canonical(self):
         d = tempfile.mkdtemp()
