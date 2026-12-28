@@ -5,7 +5,7 @@ What changed in each release, newest first. Versions follow [Semantic Versioning
 ## Unreleased
 
 - The OpenCode plugin now works in OpenCode 2 too (tested with 2.6.7). Before, OpenCode 2 skipped it and nothing was queued there. It goes in a different place, and OpenCode 2 needs its variables set in its own way: see the README.
-- The plugin queued a command in a folder of `LOAD_GATE_EXCLUDE_DIRS` when OpenCode gave the folder as a relative path, such as `private`. Now it leaves that command alone.
+- The plugin queued a command in a folder of `LOAD_GATE_EXCLUDE_DIRS` when that folder was written in another way: as a relative path such as `private`, with `~` or through a link. Now it leaves that command alone.
 - `load-gate shim` left a hidden file in the folder if you stopped it with Ctrl-C while it was writing.
 - On Linux, `orphan-scan` missed Node 24 and 26 if they were started by their full path and a folder in it has a space, such as `/opt/my tools/node`. The same happened to `chrome-headless-shell`. They were left out without a word, unless they had set a title. The list can be longer: read it once before you leave the chained command in cron.
 

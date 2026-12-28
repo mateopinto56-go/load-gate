@@ -10,7 +10,7 @@ free memory) must also be open. Configuration: environment variables, see exampl
   load-gate status
   load-gate shim DIR      create wrapper scripts for common heavy tools
 """
-import argparse, fcntl, json, math, os, random, re, signal, subprocess, sys, tempfile, time
+import argparse, fcntl, json, math, os, random, re, signal, subprocess, sys, time
 
 CLASSES = {"browser": 2, "tests": 2, "render": 1, "lighthouse": 1}
 SHIMS = {"chrome-headless-shell": "browser", "playwright": "tests", "vitest": "tests", "lighthouse": "lighthouse"}
@@ -329,16 +329,15 @@ def cmd_shim(a):
             print("skip (exists, not a shim): " + p, file=sys.stderr)
             skipped = 1
             continue
-        tmp = None
+        tmp = os.path.join(a.dir, ".%s.%s" % (n, os.urandom(8).hex()))  # named before it exists, so that Ctrl-C always finds it
         try:
             # Written next to it and swapped in one step: a full disk leaves the old shim whole, not empty.
-            fd, tmp = tempfile.mkstemp(prefix=".%s." % n, dir=a.dir)
-            with open(fd, "wb") as fh:
+            with open(tmp, "xb") as fh:
                 fh.write(text)
             os.chmod(tmp, 0o755)
             os.replace(tmp, p)
         except BaseException as e:  # Ctrl-C too: no half-written file is left behind
-            if tmp and os.path.lexists(tmp):
+            if os.path.lexists(tmp):
                 os.unlink(tmp)
             if not isinstance(e, OSError):
                 raise
