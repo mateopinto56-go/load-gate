@@ -62,7 +62,7 @@ v0.1.0 missed most programs started by their full path on macOS, such as `/opt/h
 
 `shim` wraps vitest, playwright, lighthouse and chrome-headless-shell.
 
-It leaves any other file with one of those names as it is and exits with 1. It does rewrite its own shims, also one you have edited.
+It leaves any other file with one of those names as it is and exits with 1. It does rewrite its own shims, also one you have edited below its first two lines.
 
 Exit codes: the command's own; `75` if the wait for a slot timed out (one hour by default; change it with `--timeout SECONDS` or `LOAD_GATE_TIMEOUT`, `0` waits without a limit); `127` if it could not be started. Signals are passed on to the command, except a SIGINT in the foreground of a terminal: Ctrl-C has already reached the command there. To stop it from another terminal, send SIGTERM (`kill PID`), not `kill -INT`. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
 
