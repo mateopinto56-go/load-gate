@@ -2,6 +2,10 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- On Linux, `orphan-scan` did not find Node 24 or 26 if the program had not set a title. The system shows them as `MainThread` and `node-MainThread`, so they were left out without a word. For those two names, it now looks at the name in the command, and still checks it against the program file. The list can be longer: read it once before you leave the chained command in cron.
+
 ## [v0.2.0](https://github.com/mateopinto56-go/load-gate/releases/tag/v0.2.0) - 2026-12-23
 
 Fixes `orphan-scan --apply`, which in v0.1.0 could end a process that you had not seen in the dry run. **This changes how you call it.**
