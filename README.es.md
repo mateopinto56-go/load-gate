@@ -16,7 +16,7 @@ uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/load-gate/v
 
 Muestra si la máquina admite ahora trabajo pesado y las plazas ocupadas de cada clase. En la grabación la puerta está cerrada porque la carga supera el límite. Necesitas [uv](https://docs.astral.sh/uv/); no hay que clonar nada.
 
-![Terminal: load-gate status dice que la puerta está cerrada, carga 18.5 con un límite de 15.0](docs/demo.gif)
+![Terminal: load-gate status dice que la puerta está cerrada, carga 51.3 con un límite de 15.0](docs/demo.gif)
 
 ## Instalación
 
