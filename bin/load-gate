@@ -301,17 +301,44 @@ exec "%(gate)s" run --class %(c)s -- "$REAL" "$@"
 """
 
 
+def can_write_shim(p):
+    """True if p is free or holds one of our shims. A link is never ours: writing would change its target."""
+    if not os.path.lexists(p):
+        return True
+    if os.path.islink(p) or not os.path.isfile(p):
+        return False
+    try:
+        with open(p, "rb") as fh:
+            fh.readline(200)
+            return fh.readline(200).startswith(b"# load-gate shim for ")
+    except OSError:
+        return False
+
+
 def cmd_shim(a):
-    os.makedirs(a.dir, exist_ok=True)
+    try:
+        os.makedirs(a.dir, exist_ok=True)
+    except OSError as e:
+        print("shim: cannot use %s: %s" % (a.dir, e.strerror), file=sys.stderr)
+        return 2
     me = os.path.abspath(__file__)
+    skipped = 0
     for n, c in SHIMS.items():
         p = os.path.join(a.dir, n)
-        with open(p, "w") as fh:
-            fh.write(SHIM_TXT % {"n": n, "c": c, "gate": me})
-        os.chmod(p, 0o755)
+        if not can_write_shim(p):
+            print("skip (exists, not a shim): " + p, file=sys.stderr)
+            skipped = 1
+            continue
+        try:
+            with open(p, "w") as fh:
+                fh.write(SHIM_TXT % {"n": n, "c": c, "gate": me})
+            os.chmod(p, 0o755)
+        except OSError as e:
+            print("shim: cannot write %s: %s" % (p, e.strerror), file=sys.stderr)
+            return 2
         print("shim:", p)
     print("To enable: export PATH=%s:$PATH  (LOAD_GATE_OFF=1/true/yes/on disables it)" % os.path.abspath(a.dir))
-    return 0
+    return skipped
 
 
 CLASS_RE = re.compile(r"[\w-]+")
