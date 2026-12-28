@@ -2,6 +2,10 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- On Linux, `orphan-scan` missed Node 24 and 26 if they were started by their full path and a folder in it has a space, such as `/opt/my tools/node`. The same happened to `chrome-headless-shell`. They were left out without a word. The list can be longer: read it once before you leave the chained command in cron.
+
 ## [v0.3.0](https://github.com/mateopinto56-go/load-gate/releases/tag/v0.3.0) - 2026-12-28
 
 `load-gate shim` no longer replaces files that are not its own, and `orphan-scan` finds Node 24 and 26 on Linux. **`load-gate shim` can now exit with 1 or 2.**
