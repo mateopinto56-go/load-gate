@@ -306,6 +306,12 @@ class Cli(unittest.TestCase):
         self.assertRegex(r.stderr, r"\Ashim: cannot write .*: File too large\n\Z")
         self.assertEqual({p.name: p.read_text() for p in Path(d).iterdir()}, before)
 
+    def test_shim_stopped_with_ctrl_c_leaves_no_temporary_file(self):
+        d = tempfile.mkdtemp()
+        with mock.patch.object(os, "replace", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            load("load-gate").main(["shim", d])
+        self.assertEqual(os.listdir(d), [])
+
     def test_shim_is_skipped_when_path_entry_is_not_canonical(self):
         d = tempfile.mkdtemp()
         shims, real = os.path.join(d, "shims"), os.path.join(d, "real")
@@ -625,6 +631,15 @@ class Orphans(unittest.TestCase):
             orph.apply([(p, "x")], wait=0, log=log)
         self.assertNotIn(mock.call(c.pid, orph.signal.SIGKILL), kill.mock_calls); self.assertIn("not forced", Path(log).read_text())
 
+    def test_apply_spares_what_a_new_listing_shows_changed_or_gone(self):
+        # the last look at the process still says it is the same: the listing alone has to stop it
+        c = self.child(); p = {**self.P, "pid": c.pid, "id": "same"}; log = os.path.join(tempfile.mkdtemp(), "l.tsv")
+        for now in ([], [{**p, "cmd": "docker-proxy"}], [{**p, "ppid": 500}]):
+            with self.subTest(now=now), mock.patch.object(orph, "list_processes", return_value=now), \
+                 mock.patch.object(orph, "identity", return_value="same"), mock.patch.object(orph.os, "kill") as kill:
+                orph.apply([(p, "x")], wait=0, log=log)
+                kill.assert_not_called()
+
     def test_apply_ends_a_process_that_changes_its_command_while_it_closes(self):
         ready = os.path.join(tempfile.mkdtemp(), "ready")
         code = ("import os, signal, sys, time\n"
@@ -909,6 +924,11 @@ class ExampleConfig(unittest.TestCase):
             lg.gate(free=50, load=0, ncpu=4)
         self.assertEqual({k: float(vals[k]) for k in ("LOAD_GATE_MIN_FREE", "LOAD_GATE_LOAD_FACTOR")}, dict(c[0] for c in env_f.call_args_list))
         self.assertEqual(float(vals["LOAD_GATE_TIMEOUT"]), 3600)
+        self.assertEqual(vals["ORPHAN_NAMES"], orph.NAMES)
+        with mock.patch.dict(os.environ), mock.patch.object(orph, "list_processes", return_value=[]), mock.patch.object(orph, "launchd_pids", return_value=set()), \
+             mock.patch.object(orph, "classify", return_value=[]) as classify, contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop("ORPHAN_AGE_MIN", None); os.environ.pop("ORPHAN_EXCLUDE", None); orph.main([])
+        self.assertEqual(classify.call_args.kwargs["age_min"], int(vals["ORPHAN_AGE_MIN"]))
 
 
 
