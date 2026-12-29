@@ -11,7 +11,7 @@ Una cola global para trabajo pesado, para que varios agentes automáticos o tare
 ## Pruébalo con una sola orden
 
 ```sh
-uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/load-gate/v0.3.0/bin/load-gate status
+uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/load-gate/v0.4.0/bin/load-gate status
 ```
 
 Muestra si la máquina admite ahora trabajo pesado y las plazas ocupadas de cada clase. En la grabación la puerta está cerrada porque la carga supera el límite. Necesitas [uv](https://docs.astral.sh/uv/); no hay que clonar nada.
