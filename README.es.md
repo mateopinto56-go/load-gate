@@ -4,7 +4,7 @@
 
 Una cola global para trabajo pesado, para que varios agentes automáticos o tareas tipo CI que comparten una máquina no la saturen. Sin dependencias.
 
-- `bin/load-gate`: ejecuta un comando dentro de una **clase** con nombre (`browser`, `tests`, `render`, `lighthouse` u otra). Las plazas son archivos `flock` (el kernel las libera si el proceso muere). La espera es justa: va primero el proyecto con menos plazas ocupadas y luego el más antiguo. Además debe estar abierta una puerta de carga y memoria libre.
+- `bin/load-gate`: ejecuta un comando dentro de una **clase** con nombre (`browser`, `tests`, `render`, `lighthouse` u otra, con letras, cifras, `_` y `-`). Las plazas son archivos `flock` (el kernel las libera si el proceso muere). La espera es justa: va primero el proyecto con menos plazas ocupadas y luego el más antiguo. Además debe estar abierta una puerta de carga y memoria libre.
 - `bin/orphan-scan`: lista procesos huérfanos (padre PID 1, sin TTY, con 30 minutos o más si no cambias `--age-min`, con una lista de nombres permitidos). **Simulación por defecto**; `--apply` envía SIGTERM, luego SIGKILL, a los procesos de una lista que revisaste, y lo registra.
 - `plugin/load-gate-plugin.js`: plugin de [OpenCode](https://opencode.ai) que envuelve los comandos pesados en `load-gate` automáticamente.
 
@@ -64,7 +64,7 @@ La v0.1.0 no veía la mayoría de los programas lanzados con su ruta completa en
 
 Si ya hay otro archivo con uno de esos nombres, lo deja como está y sale con 1. Los suyos sí los reescribe, también si los has editado por debajo de sus dos primeras líneas.
 
-Códigos de salida: el del propio comando; `75` si se agotó la espera de una plaza (una hora por defecto; se cambia con `--timeout SEGUNDOS` o `LOAD_GATE_TIMEOUT`, y `0` espera sin límite); `127` si no se pudo arrancar. Las señales se pasan al comando, salvo un SIGINT en primer plano de una terminal: ahí Ctrl-C ya le ha llegado. Para pararlo desde otra terminal, manda SIGTERM (`kill PID`), no `kill -INT`. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
+Códigos de salida: el del propio comando; `75` si se agotó la espera de una plaza (una hora por defecto; se cambia con `--timeout SEGUNDOS` o `LOAD_GATE_TIMEOUT`, y `0` espera sin límite); `127` si no se pudo arrancar. SIGINT, SIGTERM y SIGHUP se pasan al comando, salvo un SIGINT en primer plano de una terminal: ahí Ctrl-C ya le ha llegado. Para pararlo desde otra terminal, manda SIGTERM (`kill PID`), no `kill -INT`. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
 
 El plugin de OpenCode funciona en OpenCode 1 (1.18.29 o posterior) y en OpenCode 2 (probado con la 2.6.7). En OpenCode 1, añade `plugin/load-gate-plugin.js` a tu configuración. En OpenCode 2, copia ese archivo a `~/.config/opencode/plugins/`, o a `.opencode/plugins/` en un solo proyecto. Después reinicia OpenCode.
 
@@ -72,7 +72,7 @@ OpenCode 2 trabaja desde un servicio de fondo. Cuando ya está abierto, [no reci
 
 Las reglas de permisos de OpenCode ven el comando ya envuelto: una que niega `git push *` no para `npm test && git push`.
 
-Variables: `LOAD_GATE_BIN` (ruta del ejecutable), `LOAD_GATE_OFF` (desactiva plugin y shims cuando el valor es `1`/`true`/`yes`/`on`, sin distinguir mayúsculas; `0` o vacío mantienen el gate activo), `LOAD_GATE_EXCLUDE_DIRS` (prefijos separados por dos puntos que nunca se envuelven).
+Variables: `LOAD_GATE_BIN` (ruta del ejecutable), `LOAD_GATE_OFF` (desactiva plugin y shims cuando el valor es `1`/`true`/`yes`/`on`, sin distinguir mayúsculas; `0` o vacío mantienen el gate activo), `LOAD_GATE_EXCLUDE_DIRS` (prefijos separados por dos puntos que el plugin nunca envuelve; los shims no la leen).
 
 ## Límites
 
@@ -80,7 +80,7 @@ El clasificador del plugin es una expresión regular sobre el texto del comando,
 
 ## También en este repositorio
 
-- [`rate-gate`](tools/rate-gate/README.es.md): lanza una orden solo si en la última hora, o en la ventana que elijas, se han apuntado menos de N.
+- [`rate-gate`](tools/rate-gate/README.es.md): lanza una orden solo si en la ventana que le digas, por ejemplo la última hora, se han apuntado menos de N.
 
 ## Pruebas
 

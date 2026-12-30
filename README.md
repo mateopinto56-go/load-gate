@@ -4,7 +4,7 @@ English | [Español](README.es.md)
 
 A global queue for heavy work, so that many automated agents or CI-like jobs sharing one machine do not saturate it. Zero dependencies.
 
-- `bin/load-gate`: run a command inside a named **class** (`browser`, `tests`, `render`, `lighthouse`, or any name). Slots are `flock` files (freed by the kernel if the process dies). Waiters are served fairly: the project holding the fewest slots goes first, then the oldest. A gate on load average and free memory must also be open.
+- `bin/load-gate`: run a command inside a named **class** (`browser`, `tests`, `render`, `lighthouse`, or any name made of letters, digits, `_` and `-`). Slots are `flock` files (freed by the kernel if the process dies). Waiters are served fairly: the project holding the fewest slots goes first, then the oldest. A gate on load average and free memory must also be open.
 - `bin/orphan-scan`: lists orphaned processes (parent PID 1, no TTY, at least 30 minutes old unless you change `--age-min`, on an allow-list of names). **Dry run by default**; `--apply` sends SIGTERM, then SIGKILL, to the processes in a list you reviewed, and logs it.
 - `plugin/load-gate-plugin.js`: an [OpenCode](https://opencode.ai) plugin that wraps heavy shell commands in `load-gate` automatically.
 
@@ -64,7 +64,7 @@ v0.1.0 missed most programs started by their full path on macOS, such as `/opt/h
 
 It leaves any other file with one of those names as it is and exits with 1. It does rewrite its own shims, also one you have edited below its first two lines.
 
-Exit codes: the command's own; `75` if the wait for a slot timed out (one hour by default; change it with `--timeout SECONDS` or `LOAD_GATE_TIMEOUT`, `0` waits without a limit); `127` if it could not be started. Signals are passed on to the command, except a SIGINT in the foreground of a terminal: Ctrl-C has already reached the command there. To stop it from another terminal, send SIGTERM (`kill PID`), not `kill -INT`. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
+Exit codes: the command's own; `75` if the wait for a slot timed out (one hour by default; change it with `--timeout SECONDS` or `LOAD_GATE_TIMEOUT`, `0` waits without a limit); `127` if it could not be started. SIGINT, SIGTERM and SIGHUP are passed on to the command, except a SIGINT in the foreground of a terminal: Ctrl-C has already reached the command there. To stop it from another terminal, send SIGTERM (`kill PID`), not `kill -INT`. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
 
 The OpenCode plugin works in OpenCode 1 (1.18.29 or newer) and in OpenCode 2 (tested with 2.6.7). In OpenCode 1, add `plugin/load-gate-plugin.js` to your OpenCode config. In OpenCode 2, copy that file to `~/.config/opencode/plugins/`, or to `.opencode/plugins/` in one project. Then restart OpenCode.
 
@@ -72,7 +72,7 @@ OpenCode 2 works from a background service. Once it is running, it [does not get
 
 The permission rules of OpenCode see the wrapped command: one that denies `git push *` does not stop `npm test && git push`.
 
-Environment: `LOAD_GATE_BIN` (path to the executable), `LOAD_GATE_OFF` (disable the plugin and shims when the value is `1`/`true`/`yes`/`on`, case-insensitive; `0` or an empty value keeps the gate on), `LOAD_GATE_EXCLUDE_DIRS` (colon-separated prefixes never wrapped).
+Environment: `LOAD_GATE_BIN` (path to the executable), `LOAD_GATE_OFF` (disable the plugin and shims when the value is `1`/`true`/`yes`/`on`, case-insensitive; `0` or an empty value keeps the gate on), `LOAD_GATE_EXCLUDE_DIRS` (colon-separated prefixes that the plugin never wraps; the shims do not read it).
 
 ## Limits
 
@@ -80,7 +80,7 @@ The classifier of the plugin is a regex over the command text, not a process mon
 
 ## Also in this repository
 
-- [`rate-gate`](tools/rate-gate/README.md): run a command only if fewer than N runs were recorded in the last hour, or in the window you choose.
+- [`rate-gate`](tools/rate-gate/README.md): run a command only if fewer than N runs were recorded in the window you give, such as the last hour.
 
 ## Tests
 
