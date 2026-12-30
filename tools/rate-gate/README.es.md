@@ -1,6 +1,6 @@
 # rate-gate
 
-Ejecuta un comando solo si en la última hora (o la ventana que elijas) quedaron registradas menos de N ejecuciones. Cada ejecución se registra justo antes de que empiece su comando. Un archivo, biblioteca estándar de Python 3, sin dependencias.
+Ejecuta un comando solo si en la ventana que le digas, por ejemplo la última hora, quedaron registradas menos de N ejecuciones. Cada ejecución se registra justo antes de que empiece su comando. Un archivo, biblioteca estándar de Python 3, sin dependencias.
 
 Sirve delante de lo que no debe repetirse sin freno: `git push`, `gh pr create`, un webhook, un script de correo. Si varios scripts o procesos comparten un presupuesto, todos apuntan al mismo registro y el límite se mantiene entre ellos.
 

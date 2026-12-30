@@ -1,6 +1,6 @@
 # rate-gate
 
-Run a command only if fewer than N runs were recorded in the last hour (or any window you choose). Each run is recorded just before its command starts. One file, Python 3 standard library, no dependencies.
+Run a command only if fewer than N runs were recorded in the window you give, such as the last hour. Each run is recorded just before its command starts. One file, Python 3 standard library, no dependencies.
 
 Useful in front of anything that must not be spammed: `git push`, `gh pr create`, a webhook, an email script. When several scripts or jobs share one budget, they all point at the same log and the limit holds across them.
 
