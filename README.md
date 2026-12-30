@@ -72,7 +72,7 @@ It leaves any other file with one of those names as it is and exits with 1. It d
 
 Exit codes: the command's own; `75` if the wait for a slot timed out (one hour by default; change it with `--timeout SECONDS` or `LOAD_GATE_TIMEOUT`, `0` waits without a limit); `127` if it could not be started. SIGINT, SIGTERM and SIGHUP are passed on to the command, except a SIGINT in the foreground of a terminal: Ctrl-C has already reached the command there. To stop it from another terminal, send SIGTERM (`kill PID`), not `kill -INT`. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
 
-The OpenCode plugin works in OpenCode 1 (1.18.29 or newer) and in OpenCode 2 (tested with 2.6.7). In OpenCode 1, add `plugin/load-gate-plugin.js` to your OpenCode config. In OpenCode 2, copy that file to `~/.config/opencode/plugins/`, or to `.opencode/plugins/` in one project. Then restart OpenCode.
+The OpenCode plugin works in OpenCode 1 (1.18.29 or newer) and in OpenCode 2 (tested with 2.6.7). In OpenCode 1, add `plugin/load-gate-plugin.js` to your OpenCode config. In OpenCode 2, copy that file to `~/.config/opencode/plugins/`, or to `.opencode/plugins/` in one project. Then restart OpenCode. To remove the plugin, undo that step and restart OpenCode.
 
 OpenCode 2 works from a background service. Once it is running, it [does not get the variables of your terminal](https://opencode.ai/docs/troubleshooting): set each of these with `opencode service set env NAME VALUE`, then run `opencode service restart`. If the service is not running, `opencode run` does not read them: it takes the variables of your terminal, so define them there too. If it does not find `load-gate`, the wrapped commands fail: give its full path in `LOAD_GATE_BIN`.
 
