@@ -52,13 +52,20 @@ orphan-scan --list orphans.json
 orphan-scan --apply --list orphans.json
 ```
 
-Solo termina los procesos de ese archivo que siguen siendo los mismos: mismo pid, hora de inicio y comando. Si un proceso cambió, u otro ocupa ahora su pid, no lo toca y lo dice. Si no pudo terminar alguno (sin permiso, o sigue en marcha), dice cuál y sale con 1. `--apply` a secas ya no funciona: sin `--list` sale con 2 y no termina nada. En cron o launchd, encadena las dos órdenes (ahí nadie revisa la lista). No leen la configuración de tu terminal, así que pon también `ORPHAN_EXCLUDE` y las demás variables `ORPHAN_*` en el crontab o en el archivo de launchd:
+- Solo termina los procesos de ese archivo que siguen siendo los mismos: mismo pid, hora de inicio y comando.
+- Si un proceso cambió, u otro ocupa ahora su pid, no lo toca y lo dice.
+- Si no pudo terminar alguno (sin permiso, o sigue en marcha), dice cuál y sale con 1.
+- `--apply` a secas ya no funciona: sin `--list` sale con 2 y no termina nada. En cron o launchd, encadena las dos órdenes (ahí nadie revisa la lista).
+
+Ni cron ni launchd leen la configuración de tu terminal, así que pon también `ORPHAN_EXCLUDE` y las demás variables `ORPHAN_*` en el crontab o en el archivo de launchd:
 
 ```sh
 orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orphans.json"
 ```
 
-La v0.1.0 no veía la mayoría de los programas lanzados con su ruta completa en macOS, como `/opt/homebrew/bin/node`, ni los de nombre de más de 15 caracteres, como `chrome-headless-shell`, en Linux. Ahora salen, así que la lista puede ser más larga: léela una vez antes de poner la orden encadenada en cron. La v0.1.0 también podía listar un programa que no está en la lista de nombres si su ruta llevaba un espacio: leía `/tmp/node cosas/herramienta` como `node`. Ahora ese programa queda fuera. Desde cron en macOS, la v0.1.0 no encontraba `lsof`, así que no hacía caso de las exclusiones por carpeta. Si usas la v0.1.0 en macOS, actualiza antes de usar `--apply`.
+- La v0.1.0 no veía la mayoría de los programas lanzados con su ruta completa en macOS, como `/opt/homebrew/bin/node`, ni los de nombre de más de 15 caracteres, como `chrome-headless-shell`, en Linux. Ahora salen, así que la lista puede ser más larga: léela una vez antes de poner la orden encadenada en cron.
+- La v0.1.0 también podía listar un programa que no está en la lista de nombres si su ruta llevaba un espacio: leía `/tmp/node cosas/herramienta` como `node`. Ahora ese programa queda fuera.
+- Desde cron en macOS, la v0.1.0 no encontraba `lsof`, así que no hacía caso de las exclusiones por carpeta. Si usas la v0.1.0 en macOS, actualiza antes de usar `--apply`.
 
 `shim` envuelve vitest, playwright, lighthouse y chrome-headless-shell.
 
@@ -76,7 +83,11 @@ Variables: `LOAD_GATE_BIN` (ruta del ejecutable), `LOAD_GATE_OFF` (desactiva plu
 
 ## Límites
 
-El clasificador del plugin es una expresión regular sobre el texto del comando, no un monitor de procesos: los comandos lanzados de forma indirecta (scripts, `make`) no se envuelven salvo que la herramienta interna se llame mediante un shim. `orphan-scan` usa `ps`, `lsof` y (en macOS) `launchctl`; revisa siempre la lista de la simulación antes de `--apply`. Un nombre solo cuenta si el archivo del programa también lo tiene: un script de shell llamado `ffmpeg` se ejecuta como `bash`, así que no es `ffmpeg`. Cuando no está seguro del nombre de un proceso, de su orden, de su carpeta o de si es un servicio, no lo lista, y lo dice en la salida de errores (`left out PID: ...`). Por defecto solo considera procesos de **tu propio uid** (`--all-users` lo quita), compara nombres exactos o con sufijo de versión (`python3`, `python3.11`) y nunca por prefijo, toma `ORPHAN_NAMES` u `ORPHAN_EXCLUDE` vacías como el valor de fábrica, y en Linux omite los procesos cuyo `/proc/PID/cgroup` contiene `.service` (gestionados por systemd).
+- El clasificador del plugin es una expresión regular sobre el texto del comando, no un monitor de procesos: los comandos lanzados de forma indirecta (scripts, `make`) no se envuelven salvo que la herramienta interna se llame mediante un shim.
+- `orphan-scan` usa `ps`, `lsof` y (en macOS) `launchctl`; revisa siempre la lista de la simulación antes de `--apply`.
+- Un nombre solo cuenta si el archivo del programa también lo tiene: un script de shell llamado `ffmpeg` se ejecuta como `bash`, así que no es `ffmpeg`.
+- Cuando `orphan-scan` no está seguro del nombre de un proceso, de su orden, de su carpeta o de si es un servicio, no lo lista, y lo dice en la salida de errores (`left out PID: ...`).
+- Por defecto `orphan-scan` solo considera procesos de **tu propio uid** (`--all-users` lo quita), compara nombres exactos o con sufijo de versión (`python3`, `python3.11`) y nunca por prefijo, toma `ORPHAN_NAMES` u `ORPHAN_EXCLUDE` vacías como el valor de fábrica, y en Linux omite los procesos cuyo `/proc/PID/cgroup` contiene `.service` (gestionados por systemd).
 
 ## También en este repositorio
 
