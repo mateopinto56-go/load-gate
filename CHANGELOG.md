@@ -2,7 +2,7 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## [v0.4.0](https://github.com/mateopinto56-go/load-gate/releases/tag/v0.4.0) - 2026-12-30
 
 - The OpenCode plugin now works in OpenCode 2 too (tested with 2.6.7). Before, OpenCode 2 skipped it and nothing was queued there. It goes in a different place, and OpenCode 2 needs its variables set in its own way: see the README.
 - The plugin queued a command in a folder of `LOAD_GATE_EXCLUDE_DIRS` when that folder was written in another way: as a relative path such as `private`, with `~` or through a link. Now it leaves that command alone.
