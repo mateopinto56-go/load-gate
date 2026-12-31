@@ -1,4 +1,4 @@
-import contextlib, importlib.machinery, importlib.util, io, json, os, pty, re, resource, select, shutil, signal, subprocess, sys, tempfile, time, unittest
+import contextlib, fcntl, importlib.machinery, importlib.util, io, json, os, pty, re, resource, select, shutil, signal, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 from pathlib import Path
 
@@ -186,6 +186,38 @@ class Cli(unittest.TestCase):
             self.assertEqual(r.returncode, 75, r.stderr)
         finally:
             holder.terminate(); holder.wait()
+
+    def hold(self, d, *command):
+        """A job with the slot of the class demo, once status lists it."""
+        job = subprocess.Popen([sys.executable, str(BIN / "load-gate"), "run", "--class", "demo", "--no-gate", "--", *command],
+                               env={**os.environ, "LOAD_GATE_DIR": d, "LOAD_GATE_PROJECT": "web"}, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(job.stdout.close); self.addCleanup(job.wait); self.addCleanup(job.terminate)
+        limit = time.time() + 10
+        while time.time() < limit and not any("child" in (i or {}) for _, i in lg.in_use(d, "demo")): time.sleep(0.05)
+        return job
+
+    def test_a_command_keeps_its_slot_if_load_gate_is_killed(self):
+        env, other = {"LOAD_GATE_DIR": tempfile.mkdtemp()}, ("run", "--class", "demo", "--no-gate", "--timeout", "1", "--", "echo", "ran")
+        job = self.hold(env["LOAD_GATE_DIR"], "sh", "-c", "echo $$; exec sleep 30")
+        command = int(job.stdout.readline())
+        try:
+            self.assertIn("RUNNING pid=%d project=web" % job.pid, run("status", env=env).stdout)
+            job.kill(); job.wait()  # SIGKILL, as a program does with what takes too long: it cannot be passed on
+            self.assertIn("demo: 1/1 slots\n  RUNNING pid=%d project=web" % command, run("status", env=env).stdout)
+            r = run(*other, env=env)
+            self.assertEqual((r.returncode, r.stdout), (75, ""), r.stderr)
+        finally:
+            os.kill(command, signal.SIGTERM)
+        self.assertEqual(run(*other, env=env).stdout, "ran\n")
+
+    def test_what_a_command_leaves_running_does_not_keep_the_slot(self):
+        env = {"LOAD_GATE_DIR": tempfile.mkdtemp()}
+        left = run("run", "--class", "demo", "--no-gate", "--", "sh", "-c", "sleep 30 >/dev/null 2>&1 & echo $!", env=env)
+        try:
+            r = run("run", "--class", "demo", "--no-gate", "--timeout", "1", "--", "echo", "ran", env=env)
+        finally:
+            os.kill(int(left.stdout), signal.SIGTERM)
+        self.assertEqual((r.returncode, r.stdout), (0, "ran\n"), r.stderr)
 
     def test_abandoned_ticket_whose_pid_was_reused_does_not_block(self):
         d = tempfile.mkdtemp(); q = Path(d, "queue", "demo"); q.mkdir(parents=True)
