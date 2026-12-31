@@ -2,7 +2,7 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## [v0.5.0](https://github.com/mateopinto56-go/load-gate/releases/tag/v0.5.0) - 2026-12-31
 
 A job that waits says who it is waiting for, and a slot is not given to another job while its command is still running.
 
