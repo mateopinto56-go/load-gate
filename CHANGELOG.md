@@ -2,6 +2,27 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+A job that waits says who it is waiting for, and a slot is not given to another job while its command is still running.
+
+- If `load-gate` was killed with SIGKILL, its command went on, but its slot was free and another job started next to it. This is what Python's `subprocess.run(..., timeout=60)` does when the time is up. Now the command keeps the slot until it ends, and `load-gate status` shows the pid of the command.
+- While a job waits, it says how many slots are in use, who has had one for longest (pid, project and command) and how long it has waited. If others go first, it says which one is next. Before, it said `no free slot` or `another project's turn`, also when the job ahead was of the same project.
+- With the load or the memory over the limit, it wrote a line each time the figure changed. Now it writes one when its place or the reason changes, and one a minute.
+- It says when it gets a slot after a wait. If the time runs out, it says that the command did not run and how to wait longer.
+- The wait ends on time: it could last up to 12 seconds more than `--timeout`.
+- The worktrees of a git repository count as one project. Each one counted as a project, so a repository with many worktrees went ahead of the others.
+- `load-gate shim` and the README say what the shims do not catch: `npm test` and `npx vitest` run the copy installed in the project.
+- `load-gate status` shows a command of several lines on one line.
+- If a file or a folder of the queue cannot be used, as after one run with `sudo`, one line says which and the exit code is 2. It was a Python traceback.
+- The line that `load-gate shim` prints to copy works in a folder with spaces.
+
+### What you need to do
+
+- Nothing, in most cases. Shims made with v0.2.0 or later do not change.
+- If you want each worktree to be a project of its own, set `LOAD_GATE_PROJECT` in each one.
+- If a program of yours reads what a waiting job says, the line is the same up to `in queue (`. What comes after is new.
+
 ## [v0.4.0](https://github.com/mateopinto56-go/load-gate/releases/tag/v0.4.0) - 2026-12-30
 
 - The OpenCode plugin now works in OpenCode 2 too (tested with 2.6.7). Before, OpenCode 2 skipped it and nothing was queued there. It goes in a different place, and OpenCode 2 needs its variables set in its own way: see the README.
