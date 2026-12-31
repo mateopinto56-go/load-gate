@@ -329,7 +329,7 @@ def cmd_status(a):
     g = gate(free=free)
     print("gate: %s | load %.1f/%d cores | free memory %s" % (
         "OPEN" if g is None else "CLOSED (" + g + ")", os.getloadavg()[0], os.cpu_count() or 1,
-        "unknown" if free is None else "%s%%" % free))
+        "unknown" if free is None else "%.0f%%" % free))
     names = list(CLASSES)
     for base in (os.path.join(sd, "slots"), os.path.join(sd, "queue")):  # a class whose jobs have only waited has no slots yet
         if os.path.isdir(base):

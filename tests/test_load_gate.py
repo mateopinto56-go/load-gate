@@ -84,6 +84,13 @@ class Gate(unittest.TestCase):
         self.assertIn("free memory unknown", out.getvalue())
         self.assertNotIn("None", out.getvalue())
 
+    def test_status_rounds_the_free_memory(self):  # on Linux it is a division
+        out = io.StringIO()
+        with mock.patch.object(lg, "mem_free_pct", return_value=95.42913649301339), contextlib.redirect_stdout(out), \
+             mock.patch.dict(os.environ, LOAD_GATE_DIR=tempfile.mkdtemp()):
+            lg.cmd_status(None)
+        self.assertIn("cores | free memory 95%\n", out.getvalue())
+
 
 class Fairness(unittest.TestCase):
     def test_project_with_fewer_slots_goes_first(self):
