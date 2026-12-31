@@ -392,6 +392,7 @@ class Cli(unittest.TestCase):
         r = run("shim", d)
         self.assertEqual(r.returncode, 0)
         self.assertTrue(os.access(os.path.join(d, "vitest"), os.X_OK))
+        self.assertIn("load-gate run --class tests -- npm test", r.stdout)  # what the shims do not catch
 
     def test_shim_leaves_files_of_others_alone(self):
         d = tempfile.mkdtemp()

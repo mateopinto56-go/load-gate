@@ -77,7 +77,10 @@ orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orp
 - v0.1.0 missed most programs started by their full path on macOS, such as `/opt/homebrew/bin/node`, and those with a name of more than 15 characters, such as `chrome-headless-shell`, on Linux. They are listed now, so the list can be longer: read it once before you put the chained command in cron. v0.1.0 could also list a program that is not on the list of names when its path had a space: it read `/tmp/node things/tool` as `node`. Now that program is left out.
 - Run from cron on macOS, v0.1.0 did not find `lsof`, so it ignored exclusions by folder. If you use v0.1.0 on macOS, update before you use `--apply`.
 
-`shim` wraps vitest, playwright, lighthouse and chrome-headless-shell.
+`shim` wraps vitest, playwright, lighthouse and chrome-headless-shell when they are called by name and found through your `PATH`. It does not catch:
+
+- `npm test`, `npx vitest` and the like, also with pnpm and yarn, if the tool is installed in the project: they run that copy. Put `load-gate` in front: `load-gate run --class tests -- npm test`.
+- A program started by its full path, as Playwright and Puppeteer do with the browser they open.
 
 It leaves any other file with one of those names as it is and exits with 1. It does rewrite its own shims, also one you have edited below its first two lines.
 

@@ -402,6 +402,7 @@ def cmd_shim(a):
             return 2
         print("shim:", p)
     print('To enable: export PATH=%s:"$PATH"  (LOAD_GATE_OFF=1/true/yes/on disables it)' % shlex.quote(os.path.abspath(a.dir)))
+    print("npm, npx, pnpm and yarn run the copy installed in the project, not these. For them: load-gate run --class tests -- npm test")
     return skipped
 
 

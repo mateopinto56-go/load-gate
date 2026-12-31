@@ -80,7 +80,10 @@ orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orp
 - La v0.1.0 también podía listar un programa que no está en la lista de nombres si su ruta llevaba un espacio: leía `/tmp/node cosas/herramienta` como `node`. Ahora ese programa queda fuera.
 - Desde cron en macOS, la v0.1.0 no encontraba `lsof`, así que no hacía caso de las exclusiones por carpeta. Si usas la v0.1.0 en macOS, actualiza antes de usar `--apply`.
 
-`shim` envuelve vitest, playwright, lighthouse y chrome-headless-shell.
+`shim` envuelve vitest, playwright, lighthouse y chrome-headless-shell cuando se llaman por su nombre y se encuentran a través de tu `PATH`. No alcanza a:
+
+- `npm test`, `npx vitest` y similares, también con pnpm y yarn, si la herramienta está instalada en el proyecto: ejecutan esa copia. Pon `load-gate` delante: `load-gate run --class tests -- npm test`.
+- Un programa lanzado con su ruta completa, como hacen Playwright y Puppeteer con el navegador que abren.
 
 Si ya hay otro archivo con uno de esos nombres, lo deja como está y sale con 1. Los suyos sí los reescribe, también si los has editado por debajo de sus dos primeras líneas.
 
