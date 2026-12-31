@@ -53,6 +53,16 @@ def slots(cls):
     return CLASSES.get(cls, 1)
 
 
+def repository(d):
+    """The main folder of the repository checked out in d: another one if d was made with `git worktree add`."""
+    try:
+        with open(os.path.join(d, ".git"), errors="surrogateescape") as fh:
+            m = re.match(r"gitdir: (.+)/\.git/worktrees/[^/]+$", fh.read().rstrip("\n"))
+    except OSError:  # a folder, as in most checkouts
+        return d
+    return os.path.normpath(os.path.join(d, m.group(1))) if m else d
+
+
 def project():
     p = os.environ.get("LOAD_GATE_PROJECT")
     if p:
@@ -61,7 +71,7 @@ def project():
     c = d
     while c != "/":
         if os.path.exists(os.path.join(c, ".git")):
-            return os.path.basename(c)
+            return os.path.basename(repository(c))
         c = os.path.dirname(c)
     return os.path.basename(d) or "root"
 

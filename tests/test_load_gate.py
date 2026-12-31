@@ -94,6 +94,49 @@ class Fairness(unittest.TestCase):
         ts = [{"pid": 2, "project": "b", "ts": 2.0}, {"pid": 1, "project": "a", "ts": 1.0}]
         self.assertEqual(lg.order(ts, {})[0]["pid"], 1)
 
+    def test_a_project_without_slots_goes_before_one_that_has_one(self):
+        ts = [{"pid": 1, "project": "a", "ts": 1.0}, {"pid": 2, "project": "a", "ts": 2.0}, {"pid": 3, "project": "b", "ts": 3.0}]
+        self.assertEqual([t["pid"] for t in lg.order(ts, {"a": 1})], [3, 1, 2])
+
+
+class Project(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+
+    def project_in(self, folder, name=""):
+        folder.mkdir(parents=True, exist_ok=True)
+        with mock.patch.object(lg.os, "getcwd", return_value=str(folder)), mock.patch.dict(os.environ, {"LOAD_GATE_PROJECT": name}):
+            return lg.project()
+
+    def test_it_is_the_folder_of_the_repository(self):
+        (self.d / "repo/.git").mkdir(parents=True)
+        self.assertEqual(self.project_in(self.d / "repo"), "repo")
+        self.assertEqual(self.project_in(self.d / "repo/src/deep"), "repo")
+
+    def test_outside_git_it_is_the_folder(self):
+        self.assertEqual(self.project_in(self.d / "plain/src"), "src")
+        self.assertEqual(self.project_in(Path("/")), "root")
+
+    def test_the_variable_wins(self):
+        (self.d / "repo/.git").mkdir(parents=True)
+        self.assertEqual(self.project_in(self.d / "repo", "mine"), "mine")
+        self.assertEqual(self.project_in(self.d / "plain", "mine"), "mine")
+
+    def test_a_worktree_counts_as_its_repository(self):
+        repo, git = self.d / "repo", ["git", "-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "commit.gpgsign=false"]
+        for args in (["init", "-q", str(repo)], ["-C", str(repo), "commit", "-q", "--allow-empty", "-m", "x"],
+                     ["-C", str(repo), "worktree", "add", "-q", str(self.d / "fix-login")]):
+            subprocess.run(git + args, check=True, capture_output=True)
+        self.assertEqual(self.project_in(self.d / "fix-login/src"), "repo")
+
+    def test_what_the_git_file_of_a_folder_says(self):
+        for text, name in (("gitdir: ../repo/.git/worktrees/x\n", "repo"), ("gitdir: /a/repo/.git/worktrees/x\n", "repo"),
+                           ("gitdir: ../repo/.git/modules/here\n", "here"),  # a submodule is a repository of its own
+                           ("gitdir: ../.bare/worktrees/here\n", "here"), ("", "here")):
+            with self.subTest(text):
+                (self.d / "here").mkdir(exist_ok=True); (self.d / "here/.git").write_text(text)
+                self.assertEqual(self.project_in(self.d / "here"), name)
+
 
 class Slots(unittest.TestCase):
     def setUp(self):
