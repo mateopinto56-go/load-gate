@@ -376,7 +376,13 @@ def main(argv=None):
     if a.c == "run" and not CLASS_RE.fullmatch(a.cls):
         print("invalid --class %r (only letters, digits, _ and -)" % a.cls, file=sys.stderr)
         return 2
-    return {"run": cmd_run, "status": cmd_status, "shim": cmd_shim}[a.c](a)
+    try:
+        return {"run": cmd_run, "status": cmd_status, "shim": cmd_shim}[a.c](a)
+    except OSError as e:  # a file of the queue that belongs to another user, as after one run with sudo
+        if not e.filename:
+            raise
+        print("load-gate: cannot use %s: %s" % (e.filename, e.strerror), file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
