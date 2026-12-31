@@ -56,6 +56,19 @@ class Gate(unittest.TestCase):
     def test_closed_by_load(self):
         self.assertIn("load", lg.gate(min_free=20, load_factor=1, free=50, load=9, ncpu=4))
 
+    def test_at_the_exact_limit_it_is_open(self):
+        self.assertIsNone(lg.gate(min_free=20, load_factor=1, free=20, load=4, ncpu=4))
+
+    def test_the_load_is_the_one_of_the_last_minute(self):
+        for loads, closed in (((9, 0, 0), True), ((0, 9, 9), False)):
+            with mock.patch.object(os, "getloadavg", lambda: loads):
+                self.assertEqual(lg.gate(min_free=20, load_factor=1, free=50, ncpu=4) is not None, closed)
+
+    def test_free_memory_is_read_from_memory_pressure(self):
+        out = "The system has 17179869184 (1048576 pages)\nSystem-wide memory free percentage: 42%\n"
+        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, out, "")):
+            self.assertEqual(lg.mem_free_pct(), 42)
+
     def test_closed_by_memory(self):
         self.assertIn("free memory", lg.gate(min_free=20, load_factor=3, free=5, load=1, ncpu=4))
 
@@ -186,13 +199,22 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.timeout_from_env("90"), 90)
 
     def test_slot_count_is_a_plain_number_with_a_ceiling(self):
-        for value, n in (("3", 3), ("1000000000", 1000), ("\u00b2", 2), ("0", 2), ("-4", 2), ("abc", 2), ("", 2)):
+        for value, n in (("1", 1), ("3", 3), ("1000000000", 1000), ("\u00b2", 2), ("0", 2), ("-4", 2), ("abc", 2), ("", 2)):
             with self.subTest(value), mock.patch.dict(os.environ, {"LOAD_GATE_SLOTS_TESTS": value}):
                 self.assertEqual(lg.slots("tests"), n)
 
     def test_help_says_how_long_it_waits(self):
         self.assertIn("load-gate run --class NAME", run("--help").stdout)
         self.assertIn("3600", run("run", "--help").stdout)
+
+    def test_missing_command_exits_127(self):
+        self.assertEqual(run("run", "--class", "demo", "--no-gate", "--", "no-such-command-here").returncode, 127)
+
+    def test_state_folder_without_load_gate_dir(self):
+        home = tempfile.mkdtemp()
+        for xdg, folder in (("", home + "/.local/state/load-gate"), (home + "/state", home + "/state/load-gate")):
+            with mock.patch.dict(os.environ, {"HOME": home, "XDG_STATE_HOME": xdg, "LOAD_GATE_DIR": ""}):
+                self.assertEqual(lg.state_dir(), folder)
 
     def test_nested_runs_without_a_second_slot(self):
         r = run("run", "--class", "demo", "--no-gate", "--", sys.executable, str(BIN / "load-gate"), "run", "--class", "demo", "--", "echo", "inner")
@@ -502,6 +524,16 @@ class Orphans(unittest.TestCase):
 
     def test_young_process_skipped(self):
         self.assertEqual(self.classify({**self.P, "age": 60}), [])
+
+    def test_the_exact_age_is_enough(self):
+        self.assertEqual([len(self.classify({**self.P, "age": age}, age_min=10)) for age in (599, 600)], [0, 1])
+
+    def test_age_in_days_from_one_day_on(self):
+        self.assertEqual([orph.fmt_age(s) for s in (0, 86399, 86400, 86400 + 5 * 3600)], ["0h00m", "23h59m", "1d00h", "1d05h"])
+
+    def test_log_without_orphan_log_goes_to_the_state_folder(self):
+        with mock.patch.dict(os.environ, {"HOME": "/h", "ORPHAN_LOG": ""}):
+            self.assertEqual(orph.log_path(), "/h/.local/state/orphan-scan/log.tsv")
 
     def test_has_parent_or_tty_skipped(self):
         self.assertEqual(self.classify({**self.P, "ppid": 500}), [])

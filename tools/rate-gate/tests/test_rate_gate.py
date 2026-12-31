@@ -1,4 +1,4 @@
-import json, subprocess, sys, tempfile, unittest, datetime as dt
+import importlib.machinery, importlib.util, json, subprocess, sys, tempfile, unittest, datetime as dt
 from pathlib import Path
 
 BIN = str(Path(__file__).resolve().parent.parent / "bin" / "rate-gate")
@@ -71,6 +71,16 @@ class RateGate(unittest.TestCase):
                            capture_output=True, text=True, cwd=self.tmp.name)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(len((Path(self.tmp.name) / ".rate-gate.jsonl").read_text().splitlines()), 1)
+
+    def test_each_unit_and_the_exact_end_of_the_window(self):
+        loader = importlib.machinery.SourceFileLoader("rate_gate", BIN)
+        rg = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader)); loader.exec_module(rg)
+        self.assertEqual([rg.parse_window(w) for w in ("30s", "15m", "1h", "2d")],
+                         [dt.timedelta(seconds=30), dt.timedelta(minutes=15), dt.timedelta(hours=1), dt.timedelta(days=2)])
+        now = dt.datetime.now(dt.timezone.utc)
+        self.log.parent.mkdir()
+        self.log.write_text("".join(json.dumps({"utc": (now - dt.timedelta(seconds=s)).isoformat()}) + "\n" for s in (29, 30, 31)))
+        self.assertEqual(rg.used(self.log, now, dt.timedelta(seconds=30)), 1)
 
     def test_huge_window_is_a_usage_error(self):
         r = gate(self.log, "--", "true", window="1000000000d")
