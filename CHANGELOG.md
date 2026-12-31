@@ -13,7 +13,7 @@ A job that waits says who it is waiting for, and a slot is not given to another 
 - The wait ends on time: it could last up to 12 seconds more than `--timeout`.
 - The worktrees of a git repository count as one project. Each one counted as a project, so a repository with many worktrees went ahead of the others.
 - `load-gate shim` and the README say what the shims do not catch: `npm test` and `npx vitest` run the copy installed in the project.
-- `load-gate status` shows a command of several lines on one line.
+- `load-gate status` also lists a class of your own while its first jobs wait, and shows a command of several lines on one line.
 - If a file or a folder of the queue cannot be used, as after one run with `sudo`, one line says which and the exit code is 2. It was a Python traceback.
 - The line that `load-gate shim` prints to copy works in a folder with spaces.
 

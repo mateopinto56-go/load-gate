@@ -370,6 +370,14 @@ class Cli(unittest.TestCase):
         r = run("status")
         self.assertEqual(r.returncode, 0); self.assertIn("browser:", r.stdout)
 
+    def test_status_shows_a_class_whose_jobs_have_only_waited(self):
+        d = tempfile.mkdtemp()
+        os.makedirs(d + "/queue/build"); Path(d, "queue/.DS_Store").write_text("")  # macOS leaves this one in the folders you open
+        with open(d + "/queue/build/1.000000-7.json", "w") as ticket:
+            fcntl.flock(ticket, fcntl.LOCK_EX); json.dump({"pid": 7, "project": "api", "ts": 1.0, "cmd": "make"}, ticket); ticket.flush()
+            r = run("status", env={"LOAD_GATE_DIR": d})
+        self.assertEqual((r.returncode, r.stderr), (0, "")); self.assertIn("build: 0/1 slots\n  QUEUED #1 pid=7 project=api", r.stdout)
+
     def test_status_shows_each_command_on_one_line(self):
         d = tempfile.mkdtemp()
         fd = lg.try_slot(d, "demo", {"pid": 7, "project": "p", "cmd": "bash -c cd app\nnpm test"})
@@ -479,7 +487,7 @@ class Cli(unittest.TestCase):
         for folder, culprit, cls in cases:
             for command in (["run", "--class", cls, "--", "echo", "ran"], ["status"]):
                 if command[0] == "status" and cls == "job":
-                    continue  # status only looks at the classes that have slots
+                    continue  # status can use some of them: it does not write in them
                 r = run(*command, env={"LOAD_GATE_DIR": str(folder)})
                 self.assertEqual((r.returncode, r.stdout.count("ran")), (2, 0), r.stderr)
                 self.assertRegex(r.stderr, r"\Aload-gate: cannot use %s: .+\n\Z" % re.escape(str(culprit)))
