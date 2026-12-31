@@ -46,6 +46,19 @@ load-gate shim ~/.load-gate-shims && export PATH=~/.load-gate-shims:$PATH
 orphan-scan --list orphans.json
 ```
 
+Si no hay sitio, `load-gate run` espera y dice por qué: al empezar, cuando cambian su puesto o el motivo, y una vez por minuto.
+
+```
+[load-gate] tests/api: position 1 of 1 in queue (no free slot: 2 in use, the longest for 312s by pid 4121 of web: npm test), waited 0s of 3600s
+[load-gate] tests/api: got a slot after 48s
+```
+
+Aquí espera porque las 2 plazas están ocupadas; la que más lleva, 312 segundos, es del pid 4121, del proyecto `web`.
+
+- `load-gate status` lista todos los trabajos, en marcha o en espera. Para terminar uno en marcha, `kill PID` con el pid que muestra.
+- Ctrl-C sale de la cola, y el comando no se ejecuta.
+- `--no-gate` se salta la comprobación de carga y memoria y mantiene la cola: `load-gate run --class tests --no-gate -- npm test`.
+
 `orphan-scan` solo lista. Abre `orphans.json` y quita los procesos que quieras conservar. Después:
 
 ```sh
@@ -71,7 +84,7 @@ orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orp
 
 Si ya hay otro archivo con uno de esos nombres, lo deja como está y sale con 1. Los suyos sí los reescribe, también si los has editado por debajo de sus dos primeras líneas.
 
-Códigos de salida: el del propio comando; `2` si no se puede usar un archivo o una carpeta de la fila, y un renglón dice cuál (tras usarlo una vez con `sudo` son de root); `75` si se agotó la espera de una plaza (una hora por defecto; se cambia con `--timeout SEGUNDOS` o `LOAD_GATE_TIMEOUT`, y `0` espera sin límite); `127` si no se pudo arrancar. SIGINT, SIGTERM y SIGHUP se pasan al comando, salvo un SIGINT en primer plano de una terminal: ahí Ctrl-C ya le ha llegado. Para pararlo desde otra terminal, manda SIGTERM (`kill PID`), no `kill -INT`. SIGKILL (`kill -9`) no se puede pasar: el comando sigue y conserva su plaza hasta que acaba, y lo que deje en marcha también puede conservarla. `load-gate status` muestra entonces el pid del comando. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
+Códigos de salida: el del propio comando; `2` si no se puede usar un archivo o una carpeta de la fila, y un renglón dice cuál (tras usarlo una vez con `sudo` son de root); `75` si se agotó la espera de una plaza y el comando no se ejecutó (una hora por defecto; se cambia con `--timeout SEGUNDOS` o `LOAD_GATE_TIMEOUT`, y `0` espera sin límite); `127` si no se pudo arrancar. SIGINT, SIGTERM y SIGHUP se pasan al comando, salvo un SIGINT en primer plano de una terminal: ahí Ctrl-C ya le ha llegado. Para pararlo desde otra terminal, manda SIGTERM (`kill PID`), no `kill -INT`. SIGKILL (`kill -9`) no se puede pasar: el comando sigue y conserva su plaza hasta que acaba, y lo que deje en marcha también puede conservarla. `load-gate status` muestra entonces el pid del comando. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
 
 El plugin de OpenCode funciona en OpenCode 1 (1.18.29 o posterior) y en OpenCode 2 (probado con la 2.6.7). En OpenCode 1, añade `plugin/load-gate-plugin.js` a tu configuración. En OpenCode 2, copia ese archivo a `~/.config/opencode/plugins/`, o a `.opencode/plugins/` en un solo proyecto. Después reinicia OpenCode. Para quitar el plugin, deshaz ese paso y reinicia OpenCode.
 

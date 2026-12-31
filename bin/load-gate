@@ -203,6 +203,20 @@ def pid_to_end(i):
     return i.get("pid")
 
 
+def one_line(cmd):
+    return " ".join(cmd.split())[:80]
+
+
+def longest(sd, cls):
+    """The slots in use, and who has had one for longest."""
+    busy = [i for _, i in in_use(sd, cls) if i]
+    if not busy:
+        return ""
+    i, now = min(busy, key=lambda i: i.get("ts", 0)), time.time()
+    return ": %d in use, the longest for %ds by pid %s of %s: %s" % (
+        len(busy), now - i.get("ts", now), pid_to_end(i), i.get("project"), one_line(i.get("cmd", "")))
+
+
 def try_slot(sd, cls, info):
     for n in range(slots(cls)):
         fd = os.open(slot_path(sd, cls, n), os.O_RDWR | os.O_CREAT, 0o644)
@@ -224,7 +238,7 @@ def acquire(cls, proj, cmd, timeout, use_gate=True, log=sys.stderr):
     t0 = time.time()
     tf = os.path.join(td, "%.6f-%d.json" % (t0, os.getpid()))
     ticket = open(tf, "w")
-    wait, last = 0.2, None
+    wait, last, said = 0.2, None, 0
     try:
         fcntl.flock(ticket, fcntl.LOCK_EX)  # before writing: a ticket with content and no lock is an abandoned one
         json.dump({"pid": os.getpid(), "project": proj, "ts": t0, "cmd": cmd}, ticket)
@@ -232,22 +246,29 @@ def acquire(cls, proj, cmd, timeout, use_gate=True, log=sys.stderr):
         while True:
             queue = order(tickets(sd, cls), used_by_project(sd, cls))
             pos = next((i for i, t in enumerate(queue) if t["pid"] == os.getpid()), 0)
-            reason = None
-            if pos == 0:
+            if pos:
+                reason = "pid %s of %s goes first" % (queue[0]["pid"], queue[0]["project"])
+            else:
                 reason = gate() if use_gate else None
                 if reason is None:
                     fd = try_slot(sd, cls, {"pid": os.getpid(), "project": proj, "cmd": cmd, "ts": time.time()})
                     if fd is not None:
+                        if last:
+                            print("[load-gate] %s/%s: got a slot after %ds" % (cls, proj, time.time() - t0), file=log, flush=True)
                         return fd, time.time() - t0
-                    reason = "no free slot"
-            msg = "[load-gate] %s/%s: position %d of %d in queue (%s)" % (
-                cls, proj, pos + 1, len(queue), reason or "another project's turn")
-            if msg != last:
-                print(msg, file=log, flush=True)
-                last = msg
-            if timeout and time.time() - t0 > timeout:
-                return None, time.time() - t0
-            time.sleep(wait * (0.8 + 0.4 * random.random()))
+                    reason = "no free slot" + longest(sd, cls)
+            waited = time.time() - t0
+            over = timeout and waited >= timeout
+            state = (pos, reason.split()[0])  # without the figures: they change every time
+            if state != last or waited - said >= 60 or over:
+                print("[load-gate] %s/%s: position %d of %d in queue (%s), waited %ds%s" % (
+                    cls, proj, pos + 1, len(queue), reason, waited, " of %ds" % timeout if timeout and timeout < math.inf else ""),
+                    file=log, flush=True)
+                last, said = state, waited
+            if over:
+                return None, waited
+            nap = wait * (0.8 + 0.4 * random.random())
+            time.sleep(min(nap, timeout - waited) if timeout else nap)
             wait = min(wait * 1.5, 10.0)
     finally:
         try:
@@ -276,7 +297,8 @@ def cmd_run(a):
         print("[load-gate] interrupted while waiting for %s" % a.cls, file=sys.stderr)
         return 130
     if fd is None:
-        print("[load-gate] timeout after %.0fs waiting for %s" % (waited, a.cls), file=sys.stderr)
+        print("[load-gate] timeout after %.0fs waiting for %s: the command did not run. "
+              "To wait longer: --timeout SECONDS or LOAD_GATE_TIMEOUT (0: no limit)" % (waited, a.cls), file=sys.stderr)
         return EX_TIMEOUT
     env = dict(os.environ, LOAD_GATE_ACTIVE=a.cls)
     try:
@@ -317,10 +339,10 @@ def cmd_status(a):
         print("%s: %d/%d slots" % (c, len(busy), slots(c)))
         for i in busy:
             print("  RUNNING pid=%s project=%s for %ds: %s" % (
-                pid_to_end(i), i.get("project"), time.time() - i.get("ts", time.time()), i.get("cmd", "")[:80]))
+                pid_to_end(i), i.get("project"), time.time() - i.get("ts", time.time()), one_line(i.get("cmd", ""))))
         for k, t in enumerate(order(tickets(sd, c), used_by_project(sd, c)), 1):
             print("  QUEUED #%d pid=%s project=%s waiting %ds: %s" % (
-                k, t["pid"], t["project"], time.time() - t["ts"], t.get("cmd", "")[:80]))
+                k, t["pid"], t["project"], time.time() - t["ts"], one_line(t.get("cmd", ""))))
     return 0
 
 

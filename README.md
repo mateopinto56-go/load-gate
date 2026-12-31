@@ -46,6 +46,17 @@ load-gate shim ~/.load-gate-shims && export PATH=~/.load-gate-shims:$PATH
 orphan-scan --list orphans.json
 ```
 
+If there is no room, `load-gate run` waits and says why: at the start, when its place or the reason changes, and once a minute.
+
+```
+[load-gate] tests/api: position 1 of 1 in queue (no free slot: 2 in use, the longest for 312s by pid 4121 of web: npm test), waited 0s of 3600s
+[load-gate] tests/api: got a slot after 48s
+```
+
+- `load-gate status` lists every job, running or waiting. To end one that is running, `kill PID` with the pid it shows.
+- Ctrl-C leaves the queue, and the command does not run.
+- `--no-gate` skips the check of load and memory and keeps the queue: `load-gate run --class tests --no-gate -- npm test`.
+
 `orphan-scan` only lists. Open `orphans.json` and remove the processes you want to keep. Then:
 
 ```sh
@@ -70,7 +81,7 @@ orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orp
 
 It leaves any other file with one of those names as it is and exits with 1. It does rewrite its own shims, also one you have edited below its first two lines.
 
-Exit codes: the command's own; `2` if a file or a folder of the queue cannot be used, and one line says which (after one run with `sudo` they belong to root); `75` if the wait for a slot timed out (one hour by default; change it with `--timeout SECONDS` or `LOAD_GATE_TIMEOUT`, `0` waits without a limit); `127` if it could not be started. SIGINT, SIGTERM and SIGHUP are passed on to the command, except a SIGINT in the foreground of a terminal: Ctrl-C has already reached the command there. To stop it from another terminal, send SIGTERM (`kill PID`), not `kill -INT`. SIGKILL (`kill -9`) cannot be passed on: the command goes on and keeps its slot until it ends, and what it leaves running can keep it too. `load-gate status` then shows the pid of the command. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
+Exit codes: the command's own; `2` if a file or a folder of the queue cannot be used, and one line says which (after one run with `sudo` they belong to root); `75` if the wait for a slot timed out and the command did not run (one hour by default; change it with `--timeout SECONDS` or `LOAD_GATE_TIMEOUT`, `0` waits without a limit); `127` if it could not be started. SIGINT, SIGTERM and SIGHUP are passed on to the command, except a SIGINT in the foreground of a terminal: Ctrl-C has already reached the command there. To stop it from another terminal, send SIGTERM (`kill PID`), not `kill -INT`. SIGKILL (`kill -9`) cannot be passed on: the command goes on and keeps its slot until it ends, and what it leaves running can keep it too. `load-gate status` then shows the pid of the command. Nested calls (a gated command that calls `load-gate` again) reuse the outer slot.
 
 The OpenCode plugin works in OpenCode 1 (1.18.29 or newer) and in OpenCode 2 (tested with 2.6.7). In OpenCode 1, add `plugin/load-gate-plugin.js` to your OpenCode config. In OpenCode 2, copy that file to `~/.config/opencode/plugins/`, or to `.opencode/plugins/` in one project. Then restart OpenCode. To remove the plugin, undo that step and restart OpenCode.
 
