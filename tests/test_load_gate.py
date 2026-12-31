@@ -305,6 +305,29 @@ class Cli(unittest.TestCase):
                 self.assertRegex(r.stderr, r"\Aload-gate: cannot use %s: .+\n\Z" % re.escape(d))
         self.assertEqual(f.read_text(), "keep\n")
 
+    def test_file_of_the_queue_that_cannot_be_used(self):
+        d = Path(tempfile.mkdtemp())
+        lock = d / "slots/test/0.lock"; lock.mkdir(parents=True)  # what cannot be opened, also for root
+        queue = d / "queue/job"; queue.parent.mkdir(); queue.write_text("keep\n")
+        cases = [(d, lock, "test"), (d, queue, "job")]
+        if os.geteuid() != 0:
+            other = Path(tempfile.mkdtemp(), "slots/test/0.lock")  # as after one run with sudo
+            other.parent.mkdir(parents=True); other.touch(0o444)
+            cases.append((other.parents[2], other, "test"))
+            for name in ("queue", "queue/job", "slots", "slots/job"):
+                folder = Path(tempfile.mkdtemp())
+                (folder / name).mkdir(parents=True); (folder / name).chmod(0o500)
+                self.addCleanup((folder / name).chmod, 0o700)
+                cases.append((folder, folder / name, "job"))
+        for folder, culprit, cls in cases:
+            for command in (["run", "--class", cls, "--", "echo", "ran"], ["status"]):
+                if command[0] == "status" and cls == "job":
+                    continue  # status only looks at the classes that have slots
+                r = run(*command, env={"LOAD_GATE_DIR": str(folder)})
+                self.assertEqual((r.returncode, r.stdout.count("ran")), (2, 0), r.stderr)
+                self.assertRegex(r.stderr, r"\Aload-gate: cannot use %s: .+\n\Z" % re.escape(str(culprit)))
+        self.assertEqual(queue.read_text(), "keep\n")
+
     @unittest.skipIf(os.geteuid() == 0, "root can write anywhere")
     def test_shim_that_cannot_be_written(self):
         for mode in (0o555, 0o600):
