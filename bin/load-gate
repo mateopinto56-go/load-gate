@@ -10,7 +10,7 @@ free memory) must also be open. Configuration: environment variables, see exampl
   load-gate status
   load-gate shim DIR      create wrapper scripts for common heavy tools
 """
-import argparse, fcntl, json, math, os, random, re, signal, subprocess, sys, time
+import argparse, fcntl, json, math, os, random, re, shlex, signal, subprocess, sys, time
 
 CLASSES = {"browser": 2, "tests": 2, "render": 1, "lighthouse": 1}
 SHIMS = {"chrome-headless-shell": "browser", "playwright": "tests", "vitest": "tests", "lighthouse": "lighthouse"}
@@ -35,7 +35,14 @@ def seconds(text):
 def state_dir():
     d = os.environ.get("LOAD_GATE_DIR") or os.path.join(
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "load-gate")
-    os.makedirs(d, exist_ok=True)
+    try:
+        os.makedirs(d, exist_ok=True)
+        why = None if os.access(d, os.W_OK | os.X_OK) else "Permission denied"
+    except OSError as e:
+        why = e.strerror
+    if why:
+        print("load-gate: cannot use %s: %s" % (d, why), file=sys.stderr)
+        sys.exit(2)
     return d
 
 
@@ -344,7 +351,7 @@ def cmd_shim(a):
             print("shim: cannot write %s: %s" % (p, e.strerror), file=sys.stderr)
             return 2
         print("shim:", p)
-    print("To enable: export PATH=%s:$PATH  (LOAD_GATE_OFF=1/true/yes/on disables it)" % os.path.abspath(a.dir))
+    print('To enable: export PATH=%s:"$PATH"  (LOAD_GATE_OFF=1/true/yes/on disables it)' % shlex.quote(os.path.abspath(a.dir)))
     return skipped
 
 
