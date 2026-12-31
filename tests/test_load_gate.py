@@ -1,4 +1,4 @@
-import contextlib, importlib.machinery, importlib.util, io, json, os, pty, resource, select, shutil, signal, subprocess, sys, tempfile, time, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, os, pty, re, resource, select, shutil, signal, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 from pathlib import Path
 
@@ -285,6 +285,25 @@ class Cli(unittest.TestCase):
             self.assertEqual(r.returncode, 2, r.stderr)
             self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
         self.assertEqual(Path(f).read_text(), "keep\n")
+
+    def test_shim_line_to_copy_works_in_a_folder_with_spaces(self):
+        d = os.path.join(tempfile.mkdtemp(), "my shims")
+        line = run("shim", d).stdout.split("To enable: ")[1].split("  (LOAD_GATE_OFF")[0]
+        r = subprocess.run(["bash", "-c", line + '; printf %s "$PATH"'], capture_output=True, text=True, env={**os.environ, "PATH": "/usr/bin:/bin:/a b"})
+        self.assertEqual((r.stdout, r.stderr), (d + ":/usr/bin:/bin:/a b", ""))
+
+    def test_state_folder_that_cannot_be_used(self):
+        f = Path(tempfile.mkdtemp(), "file"); f.write_text("keep\n")
+        folders = [str(f), str(f / "sub")]
+        if os.geteuid() != 0:  # root can write anywhere
+            locked = tempfile.mkdtemp(); os.chmod(locked, 0o500); self.addCleanup(os.chmod, locked, 0o700)
+            folders += [locked, os.path.join(locked, "sub")]
+        for d in folders:
+            for command in (["status"], ["run", "--class", "test", "--", "echo", "ran"]):
+                r = run(*command, env={"LOAD_GATE_DIR": d})
+                self.assertEqual((r.returncode, r.stdout), (2, ""), r.stderr)
+                self.assertRegex(r.stderr, r"\Aload-gate: cannot use %s: .+\n\Z" % re.escape(d))
+        self.assertEqual(f.read_text(), "keep\n")
 
     @unittest.skipIf(os.geteuid() == 0, "root can write anywhere")
     def test_shim_that_cannot_be_written(self):
