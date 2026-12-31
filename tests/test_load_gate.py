@@ -314,6 +314,11 @@ class Cli(unittest.TestCase):
             other = Path(tempfile.mkdtemp(), "slots/test/0.lock")  # as after one run with sudo
             other.parent.mkdir(parents=True); other.touch(0o444)
             cases.append((other.parents[2], other, "test"))
+            for name in ("queue", "queue/job", "slots", "slots/job"):
+                folder = Path(tempfile.mkdtemp())
+                (folder / name).mkdir(parents=True); (folder / name).chmod(0o500)
+                self.addCleanup((folder / name).chmod, 0o700)
+                cases.append((folder, folder / name, "job"))
         for folder, culprit, cls in cases:
             for command in (["run", "--class", cls, "--", "echo", "ran"], ["status"]):
                 if command[0] == "status" and cls == "job":

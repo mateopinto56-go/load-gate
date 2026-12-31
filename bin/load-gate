@@ -381,7 +381,9 @@ def main(argv=None):
     except OSError as e:  # a file of the queue that belongs to another user, as after one run with sudo
         if not e.filename:
             raise
-        print("load-gate: cannot use %s: %s" % (e.filename, e.strerror), file=sys.stderr)
+        # a file that could not be created: what fails is its folder
+        path = e.filename if os.path.lexists(e.filename) else os.path.dirname(e.filename)
+        print("load-gate: cannot use %s: %s" % (path, e.strerror), file=sys.stderr)
         return 2
 
 
