@@ -135,11 +135,15 @@ class Project(unittest.TestCase):
                      ["-C", str(repo), "worktree", "add", "-q", str(self.d / "fix-login")]):
             subprocess.run(git + args, check=True, capture_output=True)
         self.assertEqual(self.project_in(self.d / "fix-login/src"), "repo")
+        for args in (["clone", "-q", "--bare", str(repo), str(self.d / "shop.git")],
+                     ["-C", str(self.d / "shop.git"), "worktree", "add", "-q", "-b", "pay", str(self.d / "pay")]):
+            subprocess.run(git + args, check=True, capture_output=True)
+        self.assertEqual(self.project_in(self.d / "pay/src"), "shop")
 
     def test_what_the_git_file_of_a_folder_says(self):
         for text, name in (("gitdir: ../repo/.git/worktrees/x\n", "repo"), ("gitdir: /a/repo/.git/worktrees/x\n", "repo"),
                            ("gitdir: ../repo/.git/modules/here\n", "here"),  # a submodule is a repository of its own
-                           ("gitdir: ../.bare/worktrees/here\n", "here"), ("", "here")):
+                           ("gitdir: /a/shop/.bare/worktrees/x\n", "shop"), ("gitdir: ../shop.git/worktrees/x\n", "shop"), ("", "here")):
             with self.subTest(text):
                 (self.d / "here").mkdir(exist_ok=True); (self.d / "here/.git").write_text(text)
                 self.assertEqual(self.project_in(self.d / "here"), name)

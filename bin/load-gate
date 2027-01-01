@@ -55,13 +55,16 @@ def slots(cls):
 
 
 def repository(d):
-    """The main folder of the repository checked out in d: another one if d was made with `git worktree add`."""
+    """The folder that names the repository checked out in d: not d itself if it was made with `git worktree add`."""
     try:
         with open(os.path.join(d, ".git"), errors="surrogateescape") as fh:
-            m = re.match(r"gitdir: (.+)/\.git/worktrees/[^/]+$", fh.read().rstrip("\n"))
+            m = re.match(r"gitdir: (.+)/worktrees/[^/]+$", fh.read().rstrip("\n"))
     except OSError:  # a folder, as in most checkouts
         return d
-    return os.path.normpath(os.path.join(d, m.group(1))) if m else d
+    if not m:
+        return d
+    g = os.path.normpath(os.path.join(d, m.group(1)))
+    return os.path.dirname(g) if os.path.basename(g).startswith(".") else re.sub(r"\.git$", "", g)  # .git or .bare; app.git
 
 
 def project():
