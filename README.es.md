@@ -4,14 +4,14 @@
 
 Una cola global para trabajo pesado, para que varios agentes automáticos o tareas tipo CI que comparten una máquina no la saturen. Sin dependencias.
 
-- `bin/load-gate`: ejecuta un comando dentro de una **clase** con nombre (`browser`, `tests`, `render`, `lighthouse` u otra, con letras, cifras, `_` y `-`). Las plazas son archivos `flock` (el kernel las libera si el proceso muere). La espera es justa: va primero el proyecto con menos plazas ocupadas y luego el más antiguo. Además debe estar abierta una puerta de carga y memoria libre.
+- `bin/load-gate`: ejecuta un comando dentro de una **clase** con nombre (`browser`, `tests`, `render`, `lighthouse` u otra, con letras, cifras, `_` y `-`). Las plazas son archivos `flock`: un comando conserva la suya hasta que acaba, aunque antes maten a `load-gate`, y el kernel la libera si mueren los dos. La espera es justa: va primero el proyecto con menos plazas ocupadas y luego el más antiguo. Los worktrees de un repositorio git cuentan como un solo proyecto. Además debe estar abierta una puerta de carga y memoria libre.
 - `bin/orphan-scan`: lista procesos huérfanos (padre PID 1, sin TTY, con 30 minutos o más si no cambias `--age-min`, con una lista de nombres permitidos). **Simulación por defecto**; `--apply` envía SIGTERM, luego SIGKILL, a los procesos de una lista que revisaste, y lo registra.
 - `plugin/load-gate-plugin.js`: plugin de [OpenCode](https://opencode.ai) que envuelve los comandos pesados en `load-gate` automáticamente.
 
 ## Pruébalo con una sola orden
 
 ```sh
-uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/load-gate/v0.4.0/bin/load-gate status
+uv run -q --script https://raw.githubusercontent.com/mateopinto56-go/load-gate/v0.5.0/bin/load-gate status
 ```
 
 Muestra si la máquina admite ahora trabajo pesado y las plazas ocupadas de cada clase. En la grabación la puerta está cerrada porque la carga supera el límite. Necesitas [uv](https://docs.astral.sh/uv/); no hay que clonar nada.
@@ -46,6 +46,19 @@ load-gate shim ~/.load-gate-shims && export PATH=~/.load-gate-shims:$PATH
 orphan-scan --list orphans.json
 ```
 
+Si no hay sitio, `load-gate run` espera y dice por qué: al empezar, cuando cambian su puesto o el motivo, y una vez por minuto.
+
+```
+[load-gate] tests/api: position 1 of 1 in queue (no free slot: 2 in use, the longest for 312s by pid 4121 of web: npm test), waited 0s of 3600s
+[load-gate] tests/api: got a slot after 48s
+```
+
+Aquí espera porque las 2 plazas están ocupadas; la que más lleva, 312 segundos, es del pid 4121, del proyecto `web`.
+
+- `load-gate status` lista todos los trabajos, en marcha o en espera. Para terminar uno en marcha, `kill PID` con el pid que muestra.
+- Ctrl-C sale de la cola, y el comando no se ejecuta.
+- `--no-gate` se salta la comprobación de carga y memoria y mantiene la cola: `load-gate run --class tests --no-gate -- npm test`.
+
 `orphan-scan` solo lista. Abre `orphans.json` y quita los procesos que quieras conservar. Después:
 
 ```sh
@@ -67,11 +80,14 @@ orphan-scan --list "$HOME/orphans.json" && orphan-scan --apply --list "$HOME/orp
 - La v0.1.0 también podía listar un programa que no está en la lista de nombres si su ruta llevaba un espacio: leía `/tmp/node cosas/herramienta` como `node`. Ahora ese programa queda fuera.
 - Desde cron en macOS, la v0.1.0 no encontraba `lsof`, así que no hacía caso de las exclusiones por carpeta. Si usas la v0.1.0 en macOS, actualiza antes de usar `--apply`.
 
-`shim` envuelve vitest, playwright, lighthouse y chrome-headless-shell.
+`shim` envuelve vitest, playwright, lighthouse y chrome-headless-shell cuando se llaman por su nombre y se encuentran a través de tu `PATH`. No alcanza a:
+
+- `npm test`, `npx vitest` y similares, también con pnpm y yarn, si la herramienta está instalada en el proyecto: ejecutan esa copia. Pon `load-gate` delante: `load-gate run --class tests -- npm test`.
+- Un programa lanzado con su ruta completa, como hacen Playwright y Puppeteer con el navegador que abren.
 
 Si ya hay otro archivo con uno de esos nombres, lo deja como está y sale con 1. Los suyos sí los reescribe, también si los has editado por debajo de sus dos primeras líneas.
 
-Códigos de salida: el del propio comando; `2` si no se puede usar un archivo o una carpeta de la fila, y un renglón dice cuál (tras usarlo una vez con `sudo` son de root); `75` si se agotó la espera de una plaza (una hora por defecto; se cambia con `--timeout SEGUNDOS` o `LOAD_GATE_TIMEOUT`, y `0` espera sin límite); `127` si no se pudo arrancar. SIGINT, SIGTERM y SIGHUP se pasan al comando, salvo un SIGINT en primer plano de una terminal: ahí Ctrl-C ya le ha llegado. Para pararlo desde otra terminal, manda SIGTERM (`kill PID`), no `kill -INT`. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
+Códigos de salida: el del propio comando; `2` si no se puede usar un archivo o una carpeta de la fila, y un renglón dice cuál (tras usarlo una vez con `sudo` son de root); `75` si se agotó la espera de una plaza y el comando no se ejecutó (una hora por defecto; se cambia con `--timeout SEGUNDOS` o `LOAD_GATE_TIMEOUT`, y `0` espera sin límite); `127` si no se pudo arrancar. SIGINT, SIGTERM y SIGHUP se pasan al comando, salvo un SIGINT en primer plano de una terminal: ahí Ctrl-C ya le ha llegado. Para pararlo desde otra terminal, manda SIGTERM (`kill PID`), no `kill -INT`. SIGKILL (`kill -9`) no se puede pasar: el comando sigue y conserva su plaza hasta que acaba, y lo que deje en marcha también puede conservarla. `load-gate status` muestra entonces el pid del comando. Si el comando ya acabó y solo conserva la plaza lo que dejó en marcha, ese pid puede ser ya de otro proceso: míralo con `ps -p PID` antes de terminarlo. Las llamadas anidadas (un comando con plaza que vuelve a llamar a `load-gate`) reutilizan la plaza externa.
 
 El plugin de OpenCode funciona en OpenCode 1 (1.18.29 o posterior) y en OpenCode 2 (probado con la 2.6.7). En OpenCode 1, añade `plugin/load-gate-plugin.js` a tu configuración. En OpenCode 2, copia ese archivo a `~/.config/opencode/plugins/`, o a `.opencode/plugins/` en un solo proyecto. Después reinicia OpenCode. Para quitar el plugin, deshaz ese paso y reinicia OpenCode.
 

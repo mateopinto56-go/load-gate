@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """load-gate: a global queue for heavy work (browsers, test runners, renders, audits).
 
-Slots are lock files taken with flock (the kernel frees them if the process dies).
+Slots are lock files taken with flock. The command holds its slot too, in case load-gate is killed first
+(the kernel frees it if both die).
 Fairness: every waiter leaves a ticket, locked while it waits; only the best ticket (fewest slots in use by
 its project, then the oldest) may try to take a slot. A resource gate (load average and
 free memory) must also be open. Configuration: environment variables, see examples/load-gate.example.conf.
@@ -53,6 +54,19 @@ def slots(cls):
     return CLASSES.get(cls, 1)
 
 
+def repository(d):
+    """The folder that names the repository checked out in d: not d itself if it was made with `git worktree add`."""
+    try:
+        with open(os.path.join(d, ".git"), errors="surrogateescape") as fh:
+            m = re.match(r"gitdir: (.+)/worktrees/[^/]+$", fh.read().rstrip("\n"))
+    except OSError:  # a folder, as in most checkouts
+        return d
+    if not m:
+        return d
+    g = os.path.normpath(os.path.join(d, m.group(1)))
+    return os.path.dirname(g) if os.path.basename(g).startswith(".") else re.sub(r"\.git$", "", g)  # .git or .bare; app.git
+
+
 def project():
     p = os.environ.get("LOAD_GATE_PROJECT")
     if p:
@@ -61,7 +75,7 @@ def project():
     c = d
     while c != "/":
         if os.path.exists(os.path.join(c, ".git")):
-            return os.path.basename(c)
+            return os.path.basename(repository(c))
         c = os.path.dirname(c)
     return os.path.basename(d) or "root"
 
@@ -181,6 +195,33 @@ def used_by_project(sd, cls):
     return u
 
 
+def pid_to_end(i):
+    """The pid that ends a running job: load-gate's, which passes the signal on, or the command's if load-gate was killed.
+    The parent of the command tells: the pid of a load-gate that was killed may be a zombie, or another process by now."""
+    pid, child = i.get("pid"), i.get("child")
+    if child is None:
+        return pid
+    try:
+        parent = subprocess.run(["ps", "-p", str(child), "-o", "ppid="], capture_output=True, text=True).stdout.strip()
+    except OSError:  # without ps: the pid of the command ends the job too
+        return child
+    return pid if parent == str(pid) else child
+
+
+def one_line(cmd):
+    return " ".join(cmd.split())[:80]
+
+
+def longest(sd, cls):
+    """The slots in use, and who has had one for longest."""
+    busy = [i for _, i in in_use(sd, cls) if i]
+    if not busy:
+        return ""
+    i, now = min(busy, key=lambda i: i.get("ts", 0)), time.time()
+    return ": %d in use, the longest for %ds by pid %s of %s: %s" % (
+        len(busy), now - i.get("ts", now), pid_to_end(i), i.get("project"), one_line(i.get("cmd", "")))
+
+
 def try_slot(sd, cls, info):
     for n in range(slots(cls)):
         fd = os.open(slot_path(sd, cls, n), os.O_RDWR | os.O_CREAT, 0o644)
@@ -202,7 +243,7 @@ def acquire(cls, proj, cmd, timeout, use_gate=True, log=sys.stderr):
     t0 = time.time()
     tf = os.path.join(td, "%.6f-%d.json" % (t0, os.getpid()))
     ticket = open(tf, "w")
-    wait, last = 0.2, None
+    wait, last, said = 0.2, None, 0
     try:
         fcntl.flock(ticket, fcntl.LOCK_EX)  # before writing: a ticket with content and no lock is an abandoned one
         json.dump({"pid": os.getpid(), "project": proj, "ts": t0, "cmd": cmd}, ticket)
@@ -210,22 +251,29 @@ def acquire(cls, proj, cmd, timeout, use_gate=True, log=sys.stderr):
         while True:
             queue = order(tickets(sd, cls), used_by_project(sd, cls))
             pos = next((i for i, t in enumerate(queue) if t["pid"] == os.getpid()), 0)
-            reason = None
-            if pos == 0:
+            if pos:
+                reason = "pid %s of %s goes first" % (queue[0]["pid"], queue[0]["project"])
+            else:
                 reason = gate() if use_gate else None
                 if reason is None:
                     fd = try_slot(sd, cls, {"pid": os.getpid(), "project": proj, "cmd": cmd, "ts": time.time()})
                     if fd is not None:
+                        if last:
+                            print("[load-gate] %s/%s: got a slot after %ds" % (cls, proj, time.time() - t0), file=log, flush=True)
                         return fd, time.time() - t0
-                    reason = "no free slot"
-            msg = "[load-gate] %s/%s: position %d of %d in queue (%s)" % (
-                cls, proj, pos + 1, len(queue), reason or "another project's turn")
-            if msg != last:
-                print(msg, file=log, flush=True)
-                last = msg
-            if timeout and time.time() - t0 > timeout:
-                return None, time.time() - t0
-            time.sleep(wait * (0.8 + 0.4 * random.random()))
+                    reason = "no free slot" + longest(sd, cls)
+            waited = time.time() - t0
+            over = timeout and waited >= timeout
+            state = (pos, reason.split()[0])  # without the figures: they change every time
+            if state != last or waited - said >= 60 or over:
+                print("[load-gate] %s/%s: position %d of %d in queue (%s), waited %ds%s" % (
+                    cls, proj, pos + 1, len(queue), reason, waited, " of %ds" % timeout if timeout and timeout < math.inf else ""),
+                    file=log, flush=True)
+                last, said = state, waited
+            if over:
+                return None, waited
+            nap = wait * (0.8 + 0.4 * random.random())
+            time.sleep(min(nap, timeout - waited) if timeout else nap)
             wait = min(wait * 1.5, 10.0)
     finally:
         try:
@@ -247,17 +295,19 @@ def cmd_run(a):
             print("[load-gate] could not run: %s" % e, file=sys.stderr)
             return 127
     timeout = a.timeout if a.timeout is not None else env_f("LOAD_GATE_TIMEOUT", 3600, allow_inf=True)
+    proj, text = project(), " ".join(cmd)[:200]
     try:
-        fd, waited = acquire(a.cls, project(), " ".join(cmd)[:200], timeout, not a.no_gate)
+        fd, waited = acquire(a.cls, proj, text, timeout, not a.no_gate)
     except KeyboardInterrupt:  # Ctrl-C while queued: leave quietly, the ticket is removed by acquire()
         print("[load-gate] interrupted while waiting for %s" % a.cls, file=sys.stderr)
         return 130
     if fd is None:
-        print("[load-gate] timeout after %.0fs waiting for %s" % (waited, a.cls), file=sys.stderr)
+        print("[load-gate] timeout after %.0fs waiting for %s: the command did not run. "
+              "To wait longer: --timeout SECONDS or LOAD_GATE_TIMEOUT (0: no limit)" % (waited, a.cls), file=sys.stderr)
         return EX_TIMEOUT
     env = dict(os.environ, LOAD_GATE_ACTIVE=a.cls)
     try:
-        child = subprocess.Popen(cmd, env=env)
+        child = subprocess.Popen(cmd, env=env, pass_fds=(fd,))  # if load-gate is killed, the command keeps the slot
     except OSError as e:
         print("[load-gate] could not run: %s" % e, file=sys.stderr)
         return 127
@@ -267,8 +317,13 @@ def cmd_run(a):
             child.send_signal(sg)
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, forward)
+    try:
+        os.pwrite(fd, json.dumps({"pid": os.getpid(), "project": proj, "cmd": text, "ts": time.time(), "child": child.pid}).encode(), 0)
+    except OSError:
+        pass  # only status needs it, and the command is already running
     rc = child.wait()
-    return rc if rc >= 0 else 128 - rc  # the fd closes on exit: the slot is freed
+    fcntl.flock(fd, fcntl.LOCK_UN)  # closing is not enough: what the command left running has the slot open too
+    return rc if rc >= 0 else 128 - rc
 
 
 def cmd_status(a):
@@ -279,20 +334,20 @@ def cmd_status(a):
     g = gate(free=free)
     print("gate: %s | load %.1f/%d cores | free memory %s" % (
         "OPEN" if g is None else "CLOSED (" + g + ")", os.getloadavg()[0], os.cpu_count() or 1,
-        "unknown" if free is None else "%s%%" % free))
+        "unknown" if free is None else "%.0f%%" % free))
     names = list(CLASSES)
     base = os.path.join(sd, "slots")
     if os.path.isdir(base):
-        names += [n for n in sorted(os.listdir(base)) if n not in names]
+        names += [n for n in sorted(os.listdir(base)) if n not in names and CLASS_RE.fullmatch(n)]  # not .DS_Store
     for c in names:
         busy = [i for _, i in in_use(sd, c) if i is not None]
         print("%s: %d/%d slots" % (c, len(busy), slots(c)))
         for i in busy:
             print("  RUNNING pid=%s project=%s for %ds: %s" % (
-                i.get("pid"), i.get("project"), time.time() - i.get("ts", time.time()), i.get("cmd", "")[:80]))
+                pid_to_end(i), i.get("project"), time.time() - i.get("ts", time.time()), one_line(i.get("cmd", ""))))
         for k, t in enumerate(order(tickets(sd, c), used_by_project(sd, c)), 1):
             print("  QUEUED #%d pid=%s project=%s waiting %ds: %s" % (
-                k, t["pid"], t["project"], time.time() - t["ts"], t.get("cmd", "")[:80]))
+                k, t["pid"], t["project"], time.time() - t["ts"], one_line(t.get("cmd", ""))))
     return 0
 
 
@@ -352,6 +407,7 @@ def cmd_shim(a):
             return 2
         print("shim:", p)
     print('To enable: export PATH=%s:"$PATH"  (LOAD_GATE_OFF=1/true/yes/on disables it)' % shlex.quote(os.path.abspath(a.dir)))
+    print("npm, npx, pnpm and yarn run the copy installed in the project, not these. For them: load-gate run --class tests -- npm test")
     return skipped
 
 

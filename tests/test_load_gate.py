@@ -1,4 +1,4 @@
-import contextlib, importlib.machinery, importlib.util, io, json, os, pty, re, resource, select, shutil, signal, subprocess, sys, tempfile, time, unittest
+import contextlib, fcntl, importlib.machinery, importlib.util, io, json, os, pty, re, resource, select, shutil, signal, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 from pathlib import Path
 
@@ -84,6 +84,13 @@ class Gate(unittest.TestCase):
         self.assertIn("free memory unknown", out.getvalue())
         self.assertNotIn("None", out.getvalue())
 
+    def test_status_rounds_the_free_memory(self):  # on Linux it is a division
+        out = io.StringIO()
+        with mock.patch.object(lg, "mem_free_pct", return_value=95.42913649301339), contextlib.redirect_stdout(out), \
+             mock.patch.dict(os.environ, LOAD_GATE_DIR=tempfile.mkdtemp()):
+            lg.cmd_status(None)
+        self.assertIn("cores | free memory 95%\n", out.getvalue())
+
 
 class Fairness(unittest.TestCase):
     def test_project_with_fewer_slots_goes_first(self):
@@ -93,6 +100,88 @@ class Fairness(unittest.TestCase):
     def test_oldest_first_on_tie(self):
         ts = [{"pid": 2, "project": "b", "ts": 2.0}, {"pid": 1, "project": "a", "ts": 1.0}]
         self.assertEqual(lg.order(ts, {})[0]["pid"], 1)
+
+    def test_a_project_without_slots_goes_before_one_that_has_one(self):
+        ts = [{"pid": 1, "project": "a", "ts": 1.0}, {"pid": 2, "project": "a", "ts": 2.0}, {"pid": 3, "project": "b", "ts": 3.0}]
+        self.assertEqual([t["pid"] for t in lg.order(ts, {"a": 1})], [3, 1, 2])
+
+
+class Project(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+
+    def project_in(self, folder, name=""):
+        folder.mkdir(parents=True, exist_ok=True)
+        with mock.patch.object(lg.os, "getcwd", return_value=str(folder)), mock.patch.dict(os.environ, {"LOAD_GATE_PROJECT": name}):
+            return lg.project()
+
+    def test_it_is_the_folder_of_the_repository(self):
+        (self.d / "repo/.git").mkdir(parents=True)
+        self.assertEqual(self.project_in(self.d / "repo"), "repo")
+        self.assertEqual(self.project_in(self.d / "repo/src/deep"), "repo")
+
+    def test_outside_git_it_is_the_folder(self):
+        self.assertEqual(self.project_in(self.d / "plain/src"), "src")
+        self.assertEqual(self.project_in(Path("/")), "root")
+
+    def test_the_variable_wins(self):
+        (self.d / "repo/.git").mkdir(parents=True)
+        self.assertEqual(self.project_in(self.d / "repo", "mine"), "mine")
+        self.assertEqual(self.project_in(self.d / "plain", "mine"), "mine")
+
+    def test_a_worktree_counts_as_its_repository(self):
+        repo, git = self.d / "repo", ["git", "-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "commit.gpgsign=false"]
+        for args in (["init", "-q", str(repo)], ["-C", str(repo), "commit", "-q", "--allow-empty", "-m", "x"],
+                     ["-C", str(repo), "worktree", "add", "-q", str(self.d / "fix-login")]):
+            subprocess.run(git + args, check=True, capture_output=True)
+        self.assertEqual(self.project_in(self.d / "fix-login/src"), "repo")
+        for args in (["clone", "-q", "--bare", str(repo), str(self.d / "shop.git")],
+                     ["-C", str(self.d / "shop.git"), "worktree", "add", "-q", "-b", "pay", str(self.d / "pay")]):
+            subprocess.run(git + args, check=True, capture_output=True)
+        self.assertEqual(self.project_in(self.d / "pay/src"), "shop")
+
+    def test_what_the_git_file_of_a_folder_says(self):
+        for text, name in (("gitdir: ../repo/.git/worktrees/x\n", "repo"), ("gitdir: /a/repo/.git/worktrees/x\n", "repo"),
+                           ("gitdir: ../repo/.git/modules/here\n", "here"),  # a submodule is a repository of its own
+                           ("gitdir: /a/shop/.bare/worktrees/x\n", "shop"), ("gitdir: ../shop.git/worktrees/x\n", "shop"), ("", "here")):
+            with self.subTest(text):
+                (self.d / "here").mkdir(exist_ok=True); (self.d / "here/.git").write_text(text)
+                self.assertEqual(self.project_in(self.d / "here"), name)
+
+
+class Wait(unittest.TestCase):
+    """What a job says while it waits, with a clock of its own."""
+    def wait(self, reasons, timeout=0):
+        clock, log = mock.Mock(), io.StringIO()
+        clock.now = 1000.0
+        clock.time.side_effect = lambda: clock.now
+        clock.sleep.side_effect = lambda s: setattr(clock, "now", clock.now + s)
+        with mock.patch.dict(os.environ, {"LOAD_GATE_DIR": tempfile.mkdtemp()}), mock.patch.object(lg, "time", clock), \
+             mock.patch.object(lg, "gate", side_effect=reasons):
+            fd, waited = lg.acquire("demo", "p", "true", timeout, log=log)
+        if fd is not None: os.close(fd)
+        return fd, waited, log.getvalue().splitlines()
+
+    def test_a_job_that_does_not_wait_says_nothing(self):
+        self.assertEqual(self.wait([None])[2], [])
+
+    def test_it_says_when_it_gets_a_slot(self):
+        lines = self.wait(["load 20.0 > 15.0", None])[2]
+        self.assertEqual(lines, ["[load-gate] demo/p: position 1 of 1 in queue (load 20.0 > 15.0), waited 0s",
+                                 "[load-gate] demo/p: got a slot after 0s"])
+
+    def test_the_same_reason_is_said_once_a_minute(self):  # the load is another one every time
+        fd, waited, lines = self.wait(("load %d.0 > 15.0" % n for n in range(20, 999)), timeout=150)
+        self.assertIsNone(fd); self.assertEqual(len(lines), 4, lines)
+        self.assertRegex(lines[1], r"waited [67]\ds of 150s$"); self.assertRegex(lines[3], r"waited 150s of 150s$")
+
+    def test_another_reason_is_said_at_once(self):
+        lines = self.wait(["load 20.0 > 15.0", "load 19.0 > 15.0", "free memory 9% < 25%", None])[2]
+        self.assertEqual([re.search(r"\((\w+)|got", x)[0] for x in lines], ["(load", "(free", "got"])
+
+    def test_the_wait_ends_on_time(self):
+        for timeout in (0.5, 5, 60):
+            self.assertAlmostEqual(self.wait(iter(lambda: "load 20.0 > 15.0", None), timeout)[1], timeout, places=3)
 
 
 class Slots(unittest.TestCase):
@@ -143,6 +232,66 @@ class Cli(unittest.TestCase):
             self.assertEqual(r.returncode, 75, r.stderr)
         finally:
             holder.terminate(); holder.wait()
+
+    def hold(self, d, *command):
+        """A job with the slot of the class demo, once status lists it."""
+        job = subprocess.Popen([sys.executable, str(BIN / "load-gate"), "run", "--class", "demo", "--no-gate", "--", *command],
+                               env={**os.environ, "LOAD_GATE_DIR": d, "LOAD_GATE_PROJECT": "web"}, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(job.stdout.close); self.addCleanup(job.wait); self.addCleanup(job.terminate)
+        limit = time.time() + 10
+        while time.time() < limit and not any("child" in (i or {}) for _, i in lg.in_use(d, "demo")): time.sleep(0.05)
+        return job
+
+    def test_a_command_keeps_its_slot_if_load_gate_is_killed(self):
+        env, other = {"LOAD_GATE_DIR": tempfile.mkdtemp()}, ("run", "--class", "demo", "--no-gate", "--timeout", "1", "--", "echo", "ran")
+        job = self.hold(env["LOAD_GATE_DIR"], "sh", "-c", "echo $$; exec sleep 30")
+        command = int(job.stdout.readline())
+        try:
+            self.assertIn("RUNNING pid=%d project=web" % job.pid, run("status", env=env).stdout)
+            job.kill()  # SIGKILL, as a program does with what takes too long: it cannot be passed on
+            limit = time.time() + 10  # it has ended, but until somebody waits for it its pid is still there: a zombie
+            while time.time() < limit and "Z" not in subprocess.run(["ps", "-p", str(job.pid), "-o", "stat="], capture_output=True, text=True).stdout: time.sleep(0.05)
+            self.assertIn("demo: 1/1 slots\n  RUNNING pid=%d project=web" % command, run("status", env=env).stdout)
+            job.wait()
+            r = run(*other, env=env)
+            self.assertEqual((r.returncode, r.stdout), (75, ""), r.stderr); self.assertIn("by pid %d of web: sh -c" % command, r.stderr)
+        finally:
+            os.kill(command, signal.SIGTERM)
+        self.assertEqual(run(*other, env=env).stdout, "ran\n")
+
+    def test_status_does_not_show_a_pid_that_is_another_process_by_now(self):
+        command = subprocess.Popen(["sleep", "30"]); self.addCleanup(command.wait); self.addCleanup(command.kill)
+        other = subprocess.Popen(["sleep", "30"]); self.addCleanup(other.wait); self.addCleanup(other.kill)
+        self.assertEqual(lg.pid_to_end({"pid": other.pid, "child": command.pid}), command.pid)
+        self.assertEqual(lg.pid_to_end({"pid": os.getpid(), "child": command.pid}), os.getpid())
+        with mock.patch.object(lg.subprocess, "run", side_effect=FileNotFoundError):  # a small container without ps
+            self.assertEqual(lg.pid_to_end({"pid": os.getpid(), "child": command.pid}), command.pid)
+        self.assertEqual(lg.pid_to_end({"pid": 7}), 7)  # the command has not started yet
+
+    def test_what_a_command_leaves_running_does_not_keep_the_slot(self):
+        env = {"LOAD_GATE_DIR": tempfile.mkdtemp()}
+        left = run("run", "--class", "demo", "--no-gate", "--", "sh", "-c", "sleep 30 >/dev/null 2>&1 & echo $!", env=env)
+        try:
+            r = run("run", "--class", "demo", "--no-gate", "--timeout", "1", "--", "echo", "ran", env=env)
+        finally:
+            os.kill(int(left.stdout), signal.SIGTERM)
+        self.assertEqual((r.returncode, r.stdout), (0, "ran\n"), r.stderr)
+
+    def test_the_wait_says_who_has_the_slot(self):
+        d = tempfile.mkdtemp()
+        job = self.hold(d, "sleep", "30")
+        r = run("run", "--class", "demo", "--no-gate", "--timeout", "1", "--", "echo", "ran", env={"LOAD_GATE_DIR": d, "LOAD_GATE_PROJECT": "api"})
+        self.assertEqual((r.returncode, r.stdout), (75, ""), r.stderr)
+        self.assertRegex(r.stderr.splitlines()[0], r"\A\[load-gate\] demo/api: position 1 of 1 in queue \(no free slot: 1 in use, "
+                         r"the longest for \d+s by pid %d of web: sleep 30\), waited 0s of 1s\Z" % job.pid)
+        self.assertIn("timeout after 1s waiting for demo: the command did not run. To wait longer: --timeout", r.stderr.splitlines()[-1])
+
+    def test_the_wait_says_who_goes_first(self):
+        d = tempfile.mkdtemp(); self.hold(d, "sleep", "30")
+        with open(d + "/queue/demo/1.000000-7.json", "w") as ticket:
+            fcntl.flock(ticket, fcntl.LOCK_EX); json.dump({"pid": 7, "project": "api", "ts": 1.0, "cmd": "npm test"}, ticket); ticket.flush()
+            r = run("run", "--class", "demo", "--no-gate", "--timeout", "1", "--", "true", env={"LOAD_GATE_DIR": d, "LOAD_GATE_PROJECT": "api"})
+        self.assertIn("demo/api: position 2 of 2 in queue (pid 7 of api goes first)", r.stderr)
 
     def test_abandoned_ticket_whose_pid_was_reused_does_not_block(self):
         d = tempfile.mkdtemp(); q = Path(d, "queue", "demo"); q.mkdir(parents=True)
@@ -244,6 +393,20 @@ class Cli(unittest.TestCase):
         r = run("status")
         self.assertEqual(r.returncode, 0); self.assertIn("browser:", r.stdout)
 
+    def test_status_leaves_out_a_file_that_is_not_a_class(self):
+        d = Path(tempfile.mkdtemp()); (d / "slots/build").mkdir(parents=True)
+        (d / "slots/.DS_Store").write_text("")  # macOS leaves this one in the folders you open
+        r = run("status", env={"LOAD_GATE_DIR": str(d)})
+        self.assertEqual((r.returncode, r.stderr), (0, "")); self.assertTrue(r.stdout.endswith("lighthouse: 0/1 slots\nbuild: 0/1 slots\n"), r.stdout)
+
+    def test_status_shows_each_command_on_one_line(self):
+        d = tempfile.mkdtemp()
+        fd = lg.try_slot(d, "demo", {"pid": 7, "project": "p", "cmd": "bash -c cd app\nnpm test"})
+        try:
+            self.assertIn(": bash -c cd app npm test\n", run("status", env={"LOAD_GATE_DIR": d}).stdout)
+        finally:
+            os.close(fd)
+
     def test_status_shows_a_command_that_is_not_utf8(self):
         d = tempfile.mkdtemp()
         fd = lg.try_slot(d, "demo", {"pid": 7, "project": "p", "cmd": "convert caf\udce9.mp4"})  # as Python reads the byte E9
@@ -258,6 +421,7 @@ class Cli(unittest.TestCase):
         r = run("shim", d)
         self.assertEqual(r.returncode, 0)
         self.assertTrue(os.access(os.path.join(d, "vitest"), os.X_OK))
+        self.assertIn("load-gate run --class tests -- npm test", r.stdout)  # what the shims do not catch
 
     def test_shim_leaves_files_of_others_alone(self):
         d = tempfile.mkdtemp()
