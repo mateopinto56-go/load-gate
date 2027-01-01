@@ -331,9 +331,9 @@ def cmd_status(a):
         "OPEN" if g is None else "CLOSED (" + g + ")", os.getloadavg()[0], os.cpu_count() or 1,
         "unknown" if free is None else "%.0f%%" % free))
     names = list(CLASSES)
-    for base in (os.path.join(sd, "slots"), os.path.join(sd, "queue")):  # a class whose jobs have only waited has no slots yet
-        if os.path.isdir(base):
-            names += [n for n in sorted(os.listdir(base)) if n not in names and CLASS_RE.fullmatch(n)]
+    base = os.path.join(sd, "slots")
+    if os.path.isdir(base):
+        names += [n for n in sorted(os.listdir(base)) if n not in names and CLASS_RE.fullmatch(n)]  # not .DS_Store
     for c in names:
         busy = [i for _, i in in_use(sd, c) if i is not None]
         print("%s: %d/%d slots" % (c, len(busy), slots(c)))
