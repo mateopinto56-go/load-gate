@@ -196,14 +196,16 @@ def used_by_project(sd, cls):
 
 
 def pid_to_end(i):
-    """The pid that ends a running job: load-gate's, which passes the signal on, or the command's if load-gate was killed."""
+    """The pid that ends a running job: load-gate's, which passes the signal on, or the command's if load-gate was killed.
+    The parent of the command tells: the pid of a load-gate that was killed may be a zombie, or another process by now."""
+    pid, child = i.get("pid"), i.get("child")
+    if child is None:
+        return pid
     try:
-        os.kill(i["pid"], 0)
-    except ProcessLookupError:
-        return i.get("child", i["pid"])
-    except (KeyError, TypeError, OSError):
-        pass
-    return i.get("pid")
+        parent = subprocess.run(["ps", "-p", str(child), "-o", "ppid="], capture_output=True, text=True).stdout.strip()
+    except OSError:  # without ps: the pid of the command ends the job too
+        return child
+    return pid if parent == str(pid) else child
 
 
 def one_line(cmd):

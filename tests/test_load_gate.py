@@ -248,13 +248,25 @@ class Cli(unittest.TestCase):
         command = int(job.stdout.readline())
         try:
             self.assertIn("RUNNING pid=%d project=web" % job.pid, run("status", env=env).stdout)
-            job.kill(); job.wait()  # SIGKILL, as a program does with what takes too long: it cannot be passed on
+            job.kill()  # SIGKILL, as a program does with what takes too long: it cannot be passed on
+            limit = time.time() + 10  # it has ended, but until somebody waits for it its pid is still there: a zombie
+            while time.time() < limit and "Z" not in subprocess.run(["ps", "-p", str(job.pid), "-o", "stat="], capture_output=True, text=True).stdout: time.sleep(0.05)
             self.assertIn("demo: 1/1 slots\n  RUNNING pid=%d project=web" % command, run("status", env=env).stdout)
+            job.wait()
             r = run(*other, env=env)
             self.assertEqual((r.returncode, r.stdout), (75, ""), r.stderr); self.assertIn("by pid %d of web: sh -c" % command, r.stderr)
         finally:
             os.kill(command, signal.SIGTERM)
         self.assertEqual(run(*other, env=env).stdout, "ran\n")
+
+    def test_status_does_not_show_a_pid_that_is_another_process_by_now(self):
+        command = subprocess.Popen(["sleep", "30"]); self.addCleanup(command.wait); self.addCleanup(command.kill)
+        other = subprocess.Popen(["sleep", "30"]); self.addCleanup(other.wait); self.addCleanup(other.kill)
+        self.assertEqual(lg.pid_to_end({"pid": other.pid, "child": command.pid}), command.pid)
+        self.assertEqual(lg.pid_to_end({"pid": os.getpid(), "child": command.pid}), os.getpid())
+        with mock.patch.object(lg.subprocess, "run", side_effect=FileNotFoundError):  # a small container without ps
+            self.assertEqual(lg.pid_to_end({"pid": os.getpid(), "child": command.pid}), command.pid)
+        self.assertEqual(lg.pid_to_end({"pid": 7}), 7)  # the command has not started yet
 
     def test_what_a_command_leaves_running_does_not_keep_the_slot(self):
         env = {"LOAD_GATE_DIR": tempfile.mkdtemp()}
